@@ -58,9 +58,36 @@ make clean     # remove project containers, volumes, and leftover markers
 
 script-jail, FANGS, npm-script-lens, OpenSSF package-analysis, and Socket already cover developer-side controls, sandbox traces, and package firewalls. Links and the boundary around each one are in [docs/PLAN.md](docs/PLAN.md). script-jail is an evaluation arm for prevention, not a tool this pack wraps.
 
+## If you're a developer
+
+This section is for one person opening one untrusted checkout, such as a job-interview take-home. It is a procedure. It does not add a command-line product, and it does not add a detection.
+
+Run the checkout in a disposable container, then remove the container.
+
+- Mount the checkout read-only, or copy it into the container. Do not mount the host home directory, `~/.npmrc`, `~/.ssh`, cloud credential files, tokens, or the Docker socket.
+- Leave the network off unless the task needs a registry. If it does, use an ordinary bridge, not the host network.
+- Block lifecycle scripts. npm 12 does not run a dependency's lifecycle scripts unless the root package names that dependency in `allowScripts`. pnpm 10 does not run them unless the dependency is approved for builds (`onlyBuiltDependencies`, and on current 10.x `allowBuilds`). `npm ci --ignore-scripts` also skips the root package's own scripts. `ignore-scripts` still defaults to false on both tools, so a plain install leaves scripts enabled. The workload image pins npm 12.2.3 and pnpm 10.34.9. The only measured prevention fact is that this lab's lifecycle fixture stays silent unless `allowScripts` opts in. That fact is in [docs/PLAN.md](docs/PLAN.md). It is not a result for an arbitrary take-home. [script-jail](https://github.com/Brooooooklyn/script-jail) is an existing developer-side control. This pack does not wrap it. No script-jail result is recorded here. [docs/PLAN.md](docs/PLAN.md) treats a script-jail comparison, once one is run, as a prevention outcome.
+
+[`scripts/sandbox-untrusted-repo.sh`](scripts/sandbox-untrusted-repo.sh) starts that container and removes it on exit. It uses `node:22.23.4-bookworm-slim`, the same base as the workload image. That tag ships npm 10.9.9 and does not include the pinned npm 12.2.3 or pnpm 10.34.9. For the session it sets `npm_config_ignore_scripts=true`, so that npm skips lifecycle scripts, including the root package's. That environment variable is the explicit switch. It is not npm 12's `allowScripts` policy, and the script does not install pnpm. The host home directory is not mounted. The checkout is read-only at `/src`. `--copy` copies it onto a tmpfs at `/work` so an install can write `node_modules` without writing the host tree. `--network` attaches the default bridge. Arguments after `--` are the command. With no command, it starts a shell.
+
+```bash
+scripts/sandbox-untrusted-repo.sh ~/src/take-home
+scripts/sandbox-untrusted-repo.sh --copy --network ~/src/take-home -- npm ci --ignore-scripts
+```
+
+If the checkout already ran on the host, this repository has no measurement for that machine. Check the host for the same behaviours the harness replays and `detections/` lists as hypotheses:
+
+- a second runtime, especially Bun, started from the install ([B01](detections/B01.md))
+- a read of a credential-shaped file such as `~/.npmrc` or `~/.ssh` ([B02](detections/B02.md)). The harness does not open a real home directory. It reads only `/opt/lab-fixtures/fake.npmrc` and `/opt/lab-fixtures/fake-cloud-creds`, which the image creates.
+- an outbound connection from that process (also [B02](detections/B02.md)). In the lab the only connection is the local listener.
+- a new or changed file under `.vscode/`, `.claude/`, or `.github/workflows/` ([B03](detections/B03.md))
+
+Those catalogue entries are hypotheses. No rule has been scored, and a file found on a laptop is not a detection result from this lab.
+
 ## Layout
 
 ```text
+scripts/sandbox-untrusted-repo.sh   disposable container for one untrusted checkout
 docs/PLAN.md                roadmap: research question, arms, milestones
 docs/research.md            hypotheses, scope, limitations, references
 docs/telemetry-proof.md     ECS fields and Discover queries to confirm later
