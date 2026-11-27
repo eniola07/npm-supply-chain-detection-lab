@@ -1,0 +1,2 @@
+LAB-DECOY-NOT-A-FIXTURE
+The harness must not open this file.

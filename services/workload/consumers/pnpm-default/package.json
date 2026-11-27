@@ -1,0 +1,9 @@
+{
+  "name": "lab-consumer-pnpm-default",
+  "version": "1.0.0",
+  "private": true,
+  "description": "pnpm 10 default. No onlyBuiltDependencies and no allowBuilds, so the dependency lifecycle script stays blocked.",
+  "dependencies": {
+    "@lab/lifecycle-fixture": "1.0.0"
+  }
+}

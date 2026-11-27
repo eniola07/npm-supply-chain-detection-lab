@@ -1,0 +1,9 @@
+{
+  "name": "lab-consumer-import-time",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Installs the import fixture with npm 12 defaults. Nothing runs until the module is imported.",
+  "dependencies": {
+    "@lab/import-fixture": "1.0.0"
+  }
+}

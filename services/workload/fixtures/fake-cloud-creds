@@ -1,0 +1,5 @@
+# Synthetic lab fixture. These values are not cloud credentials.
+lab-fixture-canary=LAB-CANARY-FIXTURE-ONLY
+provider=lab
+access-key-id=LABCANARYNOTAKEY
+secret=lab-canary-synthetic-value

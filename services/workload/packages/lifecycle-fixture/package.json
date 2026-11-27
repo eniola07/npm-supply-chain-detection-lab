@@ -1,0 +1,13 @@
+{
+  "name": "@lab/lifecycle-fixture",
+  "version": "1.0.0",
+  "description": "Lab fixture. Its preinstall line starts the local harness and nothing else.",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "http://verdaccio:4873/"
+  },
+  "scripts": {
+    "preinstall": "bun /opt/lab/beacon.js lifecycle-override"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "lab-consumer-default-deny",
+  "version": "1.0.0",
+  "private": true,
+  "description": "npm 12 default. No allowScripts entry, so the dependency preinstall stays blocked.",
+  "dependencies": {
+    "@lab/lifecycle-fixture": "1.0.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "lab-consumer-lifecycle-override",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LAB-ONLY OVERRIDE. Approves one pinned lab package. This is not the npm 12 default.",
+  "allowScripts": {
+    "@lab/lifecycle-fixture@1.0.0": true
+  },
+  "dependencies": {
+    "@lab/lifecycle-fixture": "1.0.0"
+  }
+}

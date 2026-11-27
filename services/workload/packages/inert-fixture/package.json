@@ -1,0 +1,12 @@
+{
+  "name": "@lab/inert-fixture",
+  "version": "1.0.0",
+  "description": "Lab fixture with no lifecycle scripts and no import side effect.",
+  "license": "MIT",
+  "main": "index.js",
+  "publishConfig": {
+    "access": "public",
+    "registry": "http://verdaccio:4873/"
+  },
+  "scripts": {}
+}

@@ -1,3 +1,75 @@
-# New repo
+# npm-supply-chain-detection-lab
 
-This repo was created by a Cursor cloud agent.
+A forkable lab for replaying a few **bounded, inert** npm install behaviours and, later, comparing filename indicators with behavioural Elastic detections. It is maintained by Eniola Fakoya ([eniola07](https://github.com/eniola07)).
+
+The behaviours are inspired by public reporting on Shai-Hulud (September 2025), Shai-Hulud 2.0 (November 2025, including a Bun runtime started from a lifecycle script), and ChainDrop (August 2026). This repository does not contain those campaigns, and it does not propagate anything.
+
+This milestone is the research note, the telemetry scaffold, and the safety proof. Detection rules and n8n scoring are named placeholders only.
+
+## Honesty and safety
+
+npm 12, released in July 2026, blocks **dependency** lifecycle scripts unless the root package allows them in `allowScripts`. `ignore-scripts` still defaults to false; setting it false does not turn dependency scripts back on. pnpm 10, since January 2025, does not run dependency lifecycle scripts unless the dependency is approved (`onlyBuiltDependencies`, and on current 10.x `allowBuilds`). Bun has its own `trustedDependencies` policy. The image pins npm 12.2.3, pnpm 10.34.9, and Bun 1.4.5 on Node 22.23.4.
+
+The only lab-only override is an `allowScripts` entry for the pinned package `@lab/lifecycle-fixture@1.0.0`, in `services/workload/consumers/lifecycle-override/package.json`. The lab does not set `dangerously-allow-all-scripts` or `dangerouslyAllowAllBuilds`. A default npm install and a default pnpm install of the same package are part of the run, and they must not start the harness.
+
+The harness:
+
+- reads only `/opt/lab-fixtures/fake.npmrc` and `/opt/lab-fixtures/fake-cloud-creds`, which the image creates and which contain an obvious canary string
+- posts the constant `{"beacon":"LAB-BEACON-CONSTANT"}` to a listener on the lab network, and never posts file contents
+- writes non-executable `INERT-LAB-MARKER.txt` files under `.github/workflows/`, `.claude/`, and `.vscode/` in the container workspace
+
+It does not search the filesystem, collect credentials, obfuscate code, publish outside Verdaccio, or modify a real repository. Package names, the beacon, and the marker text are ground truth for this lab. They are not detection conditions.
+
+The simulation network is Docker-internal. The Verdaccio config has `uplinks: {}` and no `proxy`. npm 12 will not run `npm publish` unless the client has a credential configured for the target registry, so the lab registry has one local user, `lab`, with password `lab-local-only`. That password is a fixture for this internal registry. It is not a credential for any other system. Workload containers run as uid 10001, drop all capabilities, set `no-new-privileges`, and do not mount the host home directory or the Docker socket. `make test` checks those boundaries.
+
+## Two ways to run it
+
+Resource numbers here are **unvalidated targets** until a machine measures them. A measurement from one run, when it exists, is recorded in `docs/measurements.md` and does not replace the target for a different machine.
+
+**(a) Local Elastic and Kibana.** For a machine with at least 16 GB of RAM. `docker compose --profile stack --profile telemetry up -d` starts Elasticsearch, Kibana, and a separate Elastic Agent next to the local workload. Elasticsearch heap is capped at 1 GB (`ES_JAVA_OPTS=-Xms1g -Xmx1g`). The compose file also caps that container at 2560 MB and Kibana at 1536 MB. Those caps have not been validated as comfortable. Local Elasticsearch turns security off so the lab can boot without a generated password. That setting is only for this local profile, and the ports are bound to 127.0.0.1 (`19200` and `15601`).
+
+**(b) Elastic Cloud trial, local workload.** For an 8 GB machine, such as an M1 MacBook Air. Run `make up` so only Verdaccio, the listener, and the workload container start. Point the telemetry profile at a 14-day Elastic Cloud trial:
+
+```bash
+export ELASTIC_SHIP_MODE=cloud
+export ELASTICSEARCH_HOSTS=https://your-deployment.es.example:443
+export ELASTICSEARCH_API_KEY=your-key
+docker compose --profile telemetry up -d elastic-agent
+```
+
+Do not commit the key. `.env.example` lists the variable names with an empty key. The agent is a different container from the workload. It is privileged because Auditd Manager has to manage kernel audit state, it uses the host PID namespace, and it mounts the Docker socket read-only so a later check can look for `container.id`. None of that applies to the workload. Elastic Defend is not enabled.
+
+Images used here publish amd64 and arm64 variants (Node, Verdaccio 6.11.3, Elastic 9.5.7). Running this tree on x86_64 does not by itself prove the arm64 path.
+
+## Commands
+
+```bash
+make up        # Verdaccio, listener, and the unprivileged workload
+make simulate  # publish the fixtures locally and run the scenarios
+make test      # static checks and the safety proof, including make clean
+make clean     # remove project containers, volumes, and leftover markers
+```
+
+`make test` needs Docker. It does not start the `stack` or `telemetry` profiles and it does not read a cloud API key. Continuous integration runs the same command.
+
+## Layout
+
+```text
+docs/research.md            hypotheses, scope, limitations, references
+docs/telemetry-proof.md     ECS fields and Discover queries to confirm later
+detections/                 catalogue A01, B01–B04, C01, D01, hypotheses only
+n8n/                        placeholder for later deterministic scoring
+eval/scenarios.md           scenario list, not a runner
+services/workload/          harness, fixtures, and consumer projects
+services/verdaccio/         registry config with no upstream
+services/listener/          local canary listener
+services/telemetry/         Elastic Agent policy template
+```
+
+## What this milestone does not do
+
+It does not ship detection rules, an n8n workflow, or a scored evaluation. `docs/telemetry-proof.md` is a checklist for a later run against a real Elastic deployment. Until that run, process and network fields are unverified.
+
+## License
+
+Original code in this repository is under the MIT license. Copyright (c) 2026 Eniola Fakoya.

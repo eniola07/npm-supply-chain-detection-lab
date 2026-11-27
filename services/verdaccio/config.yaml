@@ -1,0 +1,31 @@
+# Local lab registry. No uplinks and no proxy. Publish is open because the
+# registry is attached only to the internal simulation network.
+storage: /verdaccio/storage/data
+plugins: /verdaccio/plugins
+
+web:
+  title: lab registry
+  enabled: false
+
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+
+uplinks: {}
+
+packages:
+  "**":
+    access: $all
+    publish: $all
+    unpublish: $all
+
+server:
+  keepAliveTimeout: 60
+
+max_body_size: 10mb
+
+log:
+  type: stdout
+  format: pretty
+  level: http

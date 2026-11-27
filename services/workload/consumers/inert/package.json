@@ -1,0 +1,9 @@
+{
+  "name": "lab-consumer-inert",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Installs a package with no scripts and does not import it.",
+  "dependencies": {
+    "@lab/inert-fixture": "1.0.0"
+  }
+}

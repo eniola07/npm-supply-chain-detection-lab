@@ -1,0 +1,12 @@
+{
+  "name": "@lab/import-fixture",
+  "version": "1.0.0",
+  "description": "Lab fixture. No lifecycle scripts. Importing the module starts the local harness.",
+  "license": "MIT",
+  "main": "index.js",
+  "publishConfig": {
+    "access": "public",
+    "registry": "http://verdaccio:4873/"
+  },
+  "scripts": {}
+}
