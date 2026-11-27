@@ -1,10 +1,12 @@
 # npm-supply-chain-detection-lab
 
-A forkable lab for replaying a few **bounded, inert** npm install behaviours and, later, comparing filename indicators with behavioural Elastic detections. It is maintained by Eniola Fakoya ([eniola07](https://github.com/eniola07)).
+An open-source pack for a SOC that needs to detect, correlate, and investigate npm supply-chain activity on developer endpoints and CI runners. It is maintained by Eniola Fakoya ([eniola07](https://github.com/eniola07)).
 
-The behaviours are inspired by public reporting on Shai-Hulud (September 2025), Shai-Hulud 2.0 (November 2025, including a Bun runtime started from a lifecycle script), and ChainDrop (August 2026). This repository does not contain those campaigns, and it does not propagate anything.
+The research question, evaluation arms, and milestone list are in [docs/PLAN.md](docs/PLAN.md). That note is the roadmap. This repository is not a developer CLI and it is not a general supply-chain protection product. The contribution is operational: correlating and automating existing and custom detections at organisational level, not a new detection technique.
 
-This milestone is the research note, the telemetry scaffold, and the safety proof. Detection rules and n8n scoring are named placeholders only.
+The current tree is the safety stage of that plan. It replays a few bounded, inert install behaviours so later detections have something honest to measure. The behaviours are inspired by public reporting on Shai-Hulud (September 2025), Shai-Hulud 2.0 (November 2025, including a Bun runtime started from a lifecycle script), and ChainDrop (August 2026). This repository does not contain those campaigns, and it does not propagate anything.
+
+Detection rules and the n8n investigation workflow are not written yet. The catalogue under `detections/` is hypotheses only.
 
 ## Honesty and safety
 
@@ -52,13 +54,18 @@ make clean     # remove project containers, volumes, and leftover markers
 
 `make test` needs Docker. It does not start the `stack` or `telemetry` profiles and it does not read a cloud API key. Continuous integration runs the same command.
 
+## Prior art
+
+script-jail, FANGS, npm-script-lens, OpenSSF package-analysis, and Socket already cover developer-side controls, sandbox traces, and package firewalls. Links and the boundary around each one are in [docs/PLAN.md](docs/PLAN.md). script-jail is an evaluation arm for prevention, not a tool this pack wraps.
+
 ## Layout
 
 ```text
+docs/PLAN.md                roadmap: research question, arms, milestones
 docs/research.md            hypotheses, scope, limitations, references
 docs/telemetry-proof.md     ECS fields and Discover queries to confirm later
 detections/                 catalogue A01, B01–B04, C01, D01, hypotheses only
-n8n/                        placeholder for later deterministic scoring
+n8n/                        placeholder for the later investigation workflow
 eval/scenarios.md           scenario list, not a runner
 services/workload/          harness, fixtures, and consumer projects
 services/verdaccio/         registry config with no upstream
@@ -68,7 +75,7 @@ services/telemetry/         Elastic Agent policy template
 
 ## What this milestone does not do
 
-It does not ship detection rules, an n8n workflow, or a scored evaluation. `docs/telemetry-proof.md` is a checklist for a later run against a real Elastic deployment. Until that run, process and network fields are unverified.
+It does not ship detection rules, an n8n workflow, a multi-host lab, or a scored evaluation. `docs/telemetry-proof.md` is a checklist for a later run against a real Elastic deployment. Until that run, process and network fields are unverified. The next planned slice is milestone 4 in `docs/PLAN.md`: two or three developer containers and one CI-runner container, still with the same safe harness.
 
 ## License
 
