@@ -1,7 +1,11 @@
-# Rendered by services/telemetry/entrypoint.sh.
+# Rendered by services/telemetry/entrypoint.sh when FLEET_URL is empty.
+# Fleet enrollment does not use this file. The same rules are copied in
+# docs/telemetry-proof.md for the agent policy in Elastic Cloud.
 # Placeholders: __ELASTICSEARCH_HOSTS__ and, when set, an api_key line.
 # Auditd Manager is the primary input. Elastic Defend is not enabled.
 # This policy is unvalidated until it is run against a real Elasticsearch.
+# openat is not filtered by path. A dir= rule was not shown to match a
+# container mount namespace, so path selection stays a Discover filter.
 
 outputs:
   default:

@@ -1,7 +1,44 @@
 #!/bin/sh
-# Render a standalone Elastic Agent policy and run the agent.
-# The API key is written to the policy file and is not printed.
+# Fleet enrollment when FLEET_URL is set. Otherwise render the standalone policy.
+# Secrets are not printed.
 set -eu
+
+if [ -x /usr/share/elastic-agent/elastic-agent ]; then
+  bin=/usr/share/elastic-agent/elastic-agent
+elif [ -x /usr/bin/elastic-agent ]; then
+  bin=/usr/bin/elastic-agent
+else
+  echo "elastic-agent binary was not found in the image" >&2
+  exit 1
+fi
+
+if [ -n "${FLEET_URL:-}" ]; then
+  token="${FLEET_ENROLLMENT_TOKEN:-}"
+  if [ -z "$token" ]; then
+    echo "FLEET_ENROLLMENT_TOKEN is required when FLEET_URL is set" >&2
+    exit 1
+  fi
+  case "$FLEET_URL" in
+    https://*|http://*) ;;
+    *)
+      echo "FLEET_URL must be an http or https URL" >&2
+      exit 1
+      ;;
+  esac
+  case "$token" in
+    *[!A-Za-z0-9._~+/=-]*)
+      echo "FLEET_ENROLLMENT_TOKEN has characters this lab will not pass to the agent" >&2
+      exit 1
+      ;;
+  esac
+  if [ "${ENABLE_ELASTIC_DEFEND:-false}" = "true" ]; then
+    echo "Elastic Defend is optional and is not enabled in this milestone" >&2
+  fi
+  export FLEET_ENROLL=1
+  export STATE_PATH="${STATE_PATH:-/usr/share/elastic-agent/state}"
+  echo "enrolling elastic-agent with Fleet at ${FLEET_URL}"
+  exec "$bin" container
+fi
 
 mode="${ELASTIC_SHIP_MODE:-local}"
 hosts="${ELASTICSEARCH_HOSTS:-}"
@@ -52,14 +89,4 @@ if [ -n "$key" ]; then
 fi
 
 chmod 0600 "$rendered"
-
-if [ -x /usr/share/elastic-agent/elastic-agent ]; then
-  bin=/usr/share/elastic-agent/elastic-agent
-elif [ -x /usr/bin/elastic-agent ]; then
-  bin=/usr/bin/elastic-agent
-else
-  echo "elastic-agent binary was not found in the image" >&2
-  exit 1
-fi
-
 exec "$bin" run -e -c "$rendered"

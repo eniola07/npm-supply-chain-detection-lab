@@ -5,15 +5,24 @@ import json
 import pathlib
 import sys
 
-default_path, full_path = sys.argv[1:]
+default_path, full_path, telemetry_path = sys.argv[1:]
 default = json.loads(pathlib.Path(default_path).read_text())
 full = json.loads(pathlib.Path(full_path).read_text())
+telemetry_config = json.loads(pathlib.Path(telemetry_path).read_text())
 
 errors = []
 
 
 def fail(message):
     errors.append(message)
+
+
+def as_bytes(value):
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
 
 
 default_services = set(default.get("services", {}))
@@ -120,6 +129,58 @@ if "-Xms1g" not in heap or "-Xmx1g" not in heap:
     fail(f"elasticsearch heap is {heap!r}")
 if str(env.get("xpack.security.enabled", "")).lower() not in {"false", "0"}:
     fail("local elasticsearch security flag is not the disclosed lab setting")
+
+telemetry_services = set(telemetry_config.get("services", {}))
+for name in ("elasticsearch", "kibana"):
+    if name in telemetry_services:
+        fail(f"{name} is in the telemetry profile; a 2 GB VM must not start it")
+for name in ("dev-1", "dev-2", "ci-runner", "elastic-agent", "verdaccio", "listener"):
+    if name not in telemetry_services:
+        fail(f"telemetry profile is missing {name}")
+
+host_volumes = {}
+for name in ("dev-1", "dev-2", "ci-runner"):
+    service = full["services"][name]
+    assert_isolated(name, service)
+    profiles = service.get("profiles") or []
+    if "telemetry" not in profiles:
+        fail(f"{name} is not behind the telemetry profile")
+    if service.get("hostname") != name:
+        fail(f"{name} hostname is {service.get('hostname')!r}")
+    limit = as_bytes(service.get("mem_limit"))
+    if limit is None or limit > 256 * 1024 * 1024:
+        fail(f"{name} mem_limit is {service.get('mem_limit')!r}")
+    sources = [
+        volume.get("source")
+        for volume in (service.get("volumes") or [])
+        if isinstance(volume, dict) and volume.get("target") == "/workspace"
+    ]
+    if sources != [f"{name}-workspace"]:
+        fail(f"{name} workspace volume is {sources}")
+    host_volumes[name] = sources[0]
+
+if len(set(host_volumes.values())) != 3:
+    fail(f"lab hosts share workspace volumes: {host_volumes}")
+
+if agent.get("pid") != "host" or agent.get("cgroup") != "host":
+    fail("elastic-agent does not share the VM pid and cgroup namespaces")
+agent_limit = as_bytes(agent.get("mem_limit"))
+if agent_limit is None or agent_limit > 768 * 1024 * 1024:
+    fail(f"elastic-agent mem_limit is {agent.get('mem_limit')!r}")
+agent_networks = agent.get("networks") or {}
+if isinstance(agent_networks, list):
+    agent_network_names = set(agent_networks)
+else:
+    agent_network_names = set(agent_networks)
+if "simulation" in agent_network_names:
+    fail("elastic-agent is attached to the simulation network")
+log_mounts = [
+    volume
+    for volume in (agent.get("volumes") or [])
+    if isinstance(volume, dict) and volume.get("target") == "/var/log/lab"
+]
+if len(log_mounts) != 1 or log_mounts[0].get("source") != "ci-runner-workspace" or log_mounts[0].get("read_only") is not True:
+    fail(f"elastic-agent CI log mount is {log_mounts}")
 
 if errors:
     print("\n".join(errors))

@@ -35,8 +35,9 @@ PY
 
 echo "== compose model =="
 docker compose config --format json > /tmp/lab-compose-default.json
+docker compose --profile telemetry config --format json > /tmp/lab-compose-telemetry.json
 docker compose --profile telemetry --profile stack config --format json > /tmp/lab-compose-full.json
-python3 tests/check-compose.py /tmp/lab-compose-default.json /tmp/lab-compose-full.json
+python3 tests/check-compose.py /tmp/lab-compose-default.json /tmp/lab-compose-full.json /tmp/lab-compose-telemetry.json
 
 echo "== runtime safety =="
 make clean || true

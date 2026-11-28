@@ -86,7 +86,7 @@ Each item ships only when it works. None of the detection or investigation items
 
 Safety stage, done and committed. One workload container, Verdaccio with no upstream, internal network, inert harness, safety tests, research note, telemetry checklist, and a hypothesis catalogue. `make test` passed on 2026-11-27. Details are in `docs/measurements.md` and `docs/research.md`.
 
-**Next, milestone 4.** Multi-host lab only. Two or three developer containers and one CI-runner-like container, same harness, same internal network, same safety checks per host. No new rules and no n8n workflow. The point is to show that events can be tied to more than one host id before anyone writes a correlation.
+**Milestone 4, in the tree.** `dev-1`, `dev-2`, and `ci-runner` run the same harness on the internal network. One Elastic Agent enrolls with Fleet. No detection rules and no n8n workflow. The telemetry checklist has not been filled in. `host.id` is the VM. Per-container attribution, if it appears, is `container.id`. Details and the gaps are in `docs/telemetry-proof.md`.
 
 **Milestone 5.** One IOC rule and one behavioural rule, TOML plus importable NDJSON, one sanitised ECS fixture, and a test that scores coverage on that fixture. Still no live cluster required for the test.
 
@@ -96,4 +96,4 @@ Safety stage, done and committed. One workload container, Verdaccio with no upst
 
 **Milestone 8.** Add the Elastic prebuilt arm and the script-jail prevention arm. Publish the metrics table. Leave cells blank where a run did not happen.
 
-Milestone 4 is the next piece of work. It is not started.
+Milestone 5 is the next piece of work. It is not started.

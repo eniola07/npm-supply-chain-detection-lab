@@ -1,4 +1,4 @@
-.PHONY: up simulate clean test
+.PHONY: up simulate clean test telemetry-up telemetry-check
 
 COMPOSE ?= docker compose
 export COMPOSE_PROJECT_NAME := npm-supply-chain-lab
@@ -15,3 +15,13 @@ clean:
 
 test:
 	./tests/run-safety.sh
+
+telemetry-up:
+	python3 scripts/require-fleet-env.py
+	$(COMPOSE) build workload
+	$(COMPOSE) --profile telemetry up -d --wait verdaccio listener dev-1 dev-2 ci-runner elastic-agent
+
+telemetry-check: telemetry-up
+	$(COMPOSE) exec -T dev-1 /opt/lab/simulate.sh
+	$(COMPOSE) exec -T dev-2 /opt/lab/simulate.sh
+	$(COMPOSE) exec -T -e LAB_COMMIT="$$(git rev-parse HEAD)" ci-runner /opt/lab/ci-job.sh

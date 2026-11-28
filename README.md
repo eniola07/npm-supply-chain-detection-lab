@@ -46,13 +46,27 @@ Images used here publish amd64 and arm64 variants (Node, Verdaccio 6.11.3, Elast
 ## Commands
 
 ```bash
-make up        # Verdaccio, listener, and the unprivileged workload
-make simulate  # publish the fixtures locally and run the scenarios
-make test      # static checks and the safety proof, including make clean
-make clean     # remove project containers, volumes, and leftover markers
+make up               # Verdaccio, listener, and the unprivileged workload
+make simulate         # publish the fixtures locally and run the scenarios
+make test             # static checks and the safety proof, including make clean
+make clean            # remove project containers, volumes, and leftover markers
+make telemetry-up     # three lab hosts plus one Fleet agent; no local Elasticsearch
+make telemetry-check  # one simulator run on dev-1, dev-2, and ci-runner
 ```
 
 `make test` needs Docker. It does not start the `stack` or `telemetry` profiles and it does not read a cloud API key. Continuous integration runs the same command.
+
+## Milestone 4 on a 2 GB Mac
+
+`make telemetry-up` is the path for Docker Desktop on an Apple Silicon machine whose Linux VM has about 2 GB of memory and 8 CPUs. It starts Verdaccio, the listener, `dev-1`, `dev-2`, `ci-runner`, and one Elastic Agent. It does not start Elasticsearch or Kibana. Copy `.env.example` to `.env` and set `FLEET_URL` and `FLEET_ENROLLMENT_TOKEN` from an agent policy that already has Auditd Manager and a custom log on `/var/log/lab/ci-job.ndjson`. The rules to paste, the memory caps, and the gaps are in [docs/telemetry-proof.md](docs/telemetry-proof.md).
+
+```bash
+cp .env.example .env
+make telemetry-up
+make telemetry-check
+```
+
+The caps for that command add up to about 1.8 GB (Verdaccio 192 MB, listener 128 MB, 256 MB for each lab host, Elastic Agent 768 MB). They are ceilings. They are not a measurement from an M1. One workload's measured peak on another machine is in `docs/measurements.md`. The agent's resident size has not been measured. The pinned Node, Verdaccio, and Elastic Agent images publish arm64 builds, and the workload image selects the bun archive for the architecture it is built on. A run on x86_64 does not prove that path.
 
 ## Prior art
 
@@ -94,7 +108,7 @@ docs/telemetry-proof.md     ECS fields and Discover queries to confirm later
 detections/                 catalogue A01, B01–B04, C01, D01, hypotheses only
 n8n/                        placeholder for the later investigation workflow
 eval/scenarios.md           scenario list, not a runner
-services/workload/          harness, fixtures, and consumer projects
+services/workload/          harness, fixtures, consumer projects, ci-job.sh
 services/verdaccio/         registry config with no upstream
 services/listener/          local canary listener
 services/telemetry/         Elastic Agent policy template
@@ -102,7 +116,7 @@ services/telemetry/         Elastic Agent policy template
 
 ## What this milestone does not do
 
-It does not ship detection rules, an n8n workflow, a multi-host lab, or a scored evaluation. `docs/telemetry-proof.md` is a checklist for a later run against a real Elastic deployment. Until that run, process and network fields are unverified. The next planned slice is milestone 4 in `docs/PLAN.md`: two or three developer containers and one CI-runner container, still with the same safe harness.
+It does not ship detection rules, an n8n workflow, or a scored evaluation. `dev-1`, `dev-2`, and `ci-runner` run the existing simulator. `docs/telemetry-proof.md` is a checklist for a later run against a real Elastic deployment. Until that run, process and network fields are unverified. The next planned slice is milestone 5 in `docs/PLAN.md`.
 
 ## License
 

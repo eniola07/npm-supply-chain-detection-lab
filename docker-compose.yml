@@ -14,12 +14,51 @@ networks:
 volumes:
   verdaccio-storage:
   lab-workspace:
+  dev-1-workspace:
+  dev-2-workspace:
+  ci-runner-workspace:
   es-data:
   elastic-agent-state:
+
+x-lab-host: &lab-host
+  image: npm-supply-chain-lab-host:local
+  networks:
+    - simulation
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+    - /opt/lab-home:uid=10001,gid=10001,mode=755
+  user: "10001:10001"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 256
+  mem_limit: 256m
+  environment:
+    HOME: /opt/lab-home
+    npm_config_cache: /tmp/npm-cache
+    LAB_LISTENER_URL: http://listener:8080
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_AUDIT: "false"
+    NPM_CONFIG_FUND: "false"
+    CI: "true"
+  depends_on:
+    verdaccio:
+      condition: service_healthy
+    listener:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "node", "-e", "process.exit(0)"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+    start_period: 5s
 
 services:
   verdaccio:
     image: verdaccio/verdaccio:6.11.3
+    mem_limit: 192m
     networks:
       - simulation
     read_only: true
@@ -71,27 +110,23 @@ services:
       start_period: 3s
 
   workload:
+    <<: *lab-host
     build:
       context: ./services/workload
       args:
         NPM_VERSION: "12.2.3"
         PNPM_VERSION: "10.34.9"
         BUN_VERSION: "1.4.5"
-    networks:
-      - simulation
-    read_only: true
-    tmpfs:
-      - /tmp:mode=1777
-      - /opt/lab-home:uid=10001,gid=10001,mode=755
-    volumes:
-      - lab-workspace:/workspace
-    user: "10001:10001"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 512
     mem_limit: 1g
+    volumes:
+      - lab-workspace:/workspace
+
+  dev-1:
+    <<: *lab-host
+    profiles: ["telemetry"]
+    hostname: dev-1
+    container_name: npm-lab-dev-1
     environment:
       HOME: /opt/lab-home
       npm_config_cache: /tmp/npm-cache
@@ -100,17 +135,44 @@ services:
       NPM_CONFIG_AUDIT: "false"
       NPM_CONFIG_FUND: "false"
       CI: "true"
-    depends_on:
-      verdaccio:
-        condition: service_healthy
-      listener:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "process.exit(0)"]
-      interval: 2s
-      timeout: 3s
-      retries: 30
-      start_period: 5s
+      LAB_HOST: dev-1
+    volumes:
+      - dev-1-workspace:/workspace
+
+  dev-2:
+    <<: *lab-host
+    profiles: ["telemetry"]
+    hostname: dev-2
+    container_name: npm-lab-dev-2
+    environment:
+      HOME: /opt/lab-home
+      npm_config_cache: /tmp/npm-cache
+      LAB_LISTENER_URL: http://listener:8080
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+      CI: "true"
+      LAB_HOST: dev-2
+    volumes:
+      - dev-2-workspace:/workspace
+
+  ci-runner:
+    <<: *lab-host
+    profiles: ["telemetry"]
+    hostname: ci-runner
+    container_name: npm-lab-ci-runner
+    environment:
+      HOME: /opt/lab-home
+      npm_config_cache: /tmp/npm-cache
+      LAB_LISTENER_URL: http://listener:8080
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+      CI: "true"
+      LAB_HOST: ci-runner
+      LAB_REPO: eniola07/npm-supply-chain-detection-lab
+    volumes:
+      - ci-runner-workspace:/workspace
 
   elasticsearch:
     profiles: ["stack"]
@@ -153,13 +215,19 @@ services:
     user: "0:0"
     privileged: true
     pid: host
+    cgroup: host
+    mem_limit: 768m
     volumes:
       - ./services/telemetry/entrypoint.sh:/entrypoint.sh:ro
       - ./services/telemetry/elastic-agent.yml.tpl:/policy/elastic-agent.yml.tpl:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - elastic-agent-state:/usr/share/elastic-agent/state
+      - ci-runner-workspace:/var/log/lab:ro
     environment:
       ELASTIC_SHIP_MODE: ${ELASTIC_SHIP_MODE:-local}
       ELASTICSEARCH_HOSTS: ${ELASTICSEARCH_HOSTS:-http://elasticsearch:9200}
       ELASTICSEARCH_API_KEY: ${ELASTICSEARCH_API_KEY:-}
+      FLEET_URL: ${FLEET_URL:-}
+      FLEET_ENROLLMENT_TOKEN: ${FLEET_ENROLLMENT_TOKEN:-}
+      STATE_PATH: /usr/share/elastic-agent/state
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
