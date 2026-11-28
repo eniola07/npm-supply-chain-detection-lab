@@ -3,9 +3,8 @@
 # docs/telemetry-proof.md for the agent policy in Elastic Cloud.
 # Placeholders: __ELASTICSEARCH_HOSTS__ and, when set, an api_key line.
 # Auditd Manager is the primary input. Elastic Defend is not enabled.
-# This policy is unvalidated until it is run against a real Elasticsearch.
-# openat is not filtered by path. A dir= rule was not shown to match a
-# container mount namespace, so path selection stays a Discover filter.
+# socket_type is unicast. The M1 Fleet policy needed that to receive events.
+# openat is limited to credential paths. execve and connect stay broad.
 
 outputs:
   default:
@@ -25,7 +24,7 @@ inputs:
           type: logs
         condition: ${host.platform} == 'linux'
         include_raw_message: true
-        socket_type: multicast
+        socket_type: unicast
         immutable: false
         resolve_ids: true
         failure_mode: silent
@@ -37,7 +36,19 @@ inputs:
           -a always,exit -F arch=b64 -S execve,execveat -k lab_exec
           -a always,exit -F arch=b64 -S exit_group -k lab_exec
           -a always,exit -F arch=b64 -S connect -k lab_connect
-          -a always,exit -F arch=b64 -S openat,openat2 -k lab_open
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.npmrc -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F dir=/opt/lab-home/.ssh -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.aws/credentials -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.git-credentials -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.env -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F dir=/opt/lab-home/.config/gh -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.npmrc -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F dir=/root/.ssh -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.aws/credentials -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.git-credentials -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.env -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F dir=/root/.config/gh -k lab_cred
+          -a always,exit -F arch=b64 -S openat,openat2 -F path=/workspace/.env -k lab_cred
         tags:
           - auditd_manager-auditd
         processors:

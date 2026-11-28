@@ -88,7 +88,7 @@ Safety stage, done and committed. One workload container, Verdaccio with no upst
 
 **Milestone 4, in the tree.** `dev-1`, `dev-2`, and `ci-runner` run the same harness on the internal network. One Elastic Agent enrolls with Fleet. No detection rules and no n8n workflow. The telemetry checklist has not been filled in. `host.id` is the VM. Per-container attribution, if it appears, is `container.id`. Details and the gaps are in `docs/telemetry-proof.md`.
 
-**Milestone 5.** One IOC rule and one behavioural rule, TOML plus importable NDJSON, one sanitised ECS fixture, and a test that scores coverage on that fixture. Still no live cluster required for the test.
+**Milestone 5.** One IOC rule and one behavioural rule, TOML plus importable NDJSON, one sanitised ECS fixture, and a test that scores coverage on that fixture. Still no live cluster required for the test. A smaller demo set is already in `detections/rules.ndjson`, with one grouping workflow in `correlation/`. That set is not a scored run.
 
 **Milestone 6.** Run those two rules on the multi-host lab and record time to detect, coverage, and false positives for that one scenario.
 

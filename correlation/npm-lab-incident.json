@@ -1,0 +1,91 @@
+{
+  "name": "Group npm lab alerts into one incident",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1111-4111-8111-111111111111",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DEPLOYMENT.es.example:443/.alerts-security.alerts-default/_search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"size\": 200, \"query\": {\"bool\": {\"filter\": [{\"range\": {\"@timestamp\": {\"gte\": \"now-30m\"}}}, {\"terms\": {\"container.name\": [\"npm-lab-dev-1\", \"npm-lab-dev-2\", \"npm-lab-ci-runner\"]}}]}}}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-2222-4222-8222-222222222222",
+      "name": "Poll alert index",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hosts = new Set([\"npm-lab-dev-1\", \"npm-lab-dev-2\", \"npm-lab-ci-runner\"]);\nconst rows = [];\nfor (const item of $input.all()) {\n  const body = item.json;\n  const hits = body.hits && body.hits.hits ? body.hits.hits : [body];\n  for (const hit of hits) {\n    rows.push(hit._source || hit);\n  }\n}\nconst groups = new Map();\nfor (const src of rows) {\n  const container = (src.container && src.container.name) || src[\"container.name\"] || \"\";\n  if (!hosts.has(container)) continue;\n  const args = JSON.stringify((src.process && src.process.args) || src[\"process.args\"] || \"\");\n  const found = args.match(/@lab\\/[A-Za-z0-9._-]+/);\n  const pkg = found ? found[0] : \"\";\n  const dest = (src.destination && src.destination.ip) || src[\"destination.ip\"] || \"\";\n  const key = pkg || dest || \"ungrouped\";\n  if (!groups.has(key)) {\n    groups.set(key, { key, package_name: pkg, destination_ip: dest, containers: new Set(), alert_count: 0 });\n  }\n  const group = groups.get(key);\n  group.containers.add(container);\n  group.alert_count += 1;\n}\nreturn [...groups.values()].map((group) => ({\n  json: {\n    incident: true,\n    window: \"30m\",\n    group: group.key,\n    package_name: group.package_name || null,\n    destination_ip: group.destination_ip || null,\n    containers: [...group.containers],\n    alert_count: group.alert_count,\n  },\n}));\n"
+      },
+      "id": "a1b2c3d4-3333-4333-8333-333333333333",
+      "name": "Group into incidents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Poll alert index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll alert index": {
+      "main": [
+        [
+          {
+            "node": "Group into incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "versionId": "a1b2c3d4-4444-4444-8444-444444444444"
+}

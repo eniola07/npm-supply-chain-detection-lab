@@ -19,20 +19,72 @@ make telemetry-check
 
 Create the agent policy before enrolling. Add Auditd Manager with the rules below, and a custom log (filestream) whose path is the file `/var/log/lab/ci-job.ndjson` and not the whole `/var/log/lab` directory. That directory is the CI workspace volume. It also holds the simulator summary and the inert marker files. Copy the Fleet Server URL and the enrollment token for that policy into `.env`.
 
+Set the integration socket type to `unicast`. The M1 policy did not deliver events on `multicast`. `arch=b64` is the audit name for both x86_64 and arm64. `exit_group` stays with `execve` because session metadata uses it. It is not a file rule. `openat` is limited to credential paths:
+
 ```text
 -a always,exit -F arch=b64 -S execve,execveat -k lab_exec
 -a always,exit -F arch=b64 -S exit_group -k lab_exec
 -a always,exit -F arch=b64 -S connect -k lab_connect
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.npmrc -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F dir=/opt/lab-home/.ssh -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.aws/credentials -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.git-credentials -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/opt/lab-home/.env -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F dir=/opt/lab-home/.config/gh -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.npmrc -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F dir=/root/.ssh -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.aws/credentials -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.git-credentials -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/root/.env -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F dir=/root/.config/gh -k lab_cred
+-a always,exit -F arch=b64 -S openat,openat2 -F path=/workspace/.env -k lab_cred
+```
+
+The same block is in `services/telemetry/elastic-agent.yml.tpl`. Fleet does not read that file. Paste the block into the Auditd Manager integration on policy `npm-lab`, save, and deploy. Then, on the Mac:
+
+```bash
+docker compose --profile telemetry restart elastic-agent
+docker compose --profile telemetry logs --tail 80 elastic-agent
+```
+
+Saving the integration bumps the policy revision. The restart makes this agent load it instead of waiting for the next check-in. Do not put the enrollment token in the command line.
+
+Audit `path` and `dir` filters are resolved from the agent's mount namespace. The lab hosts keep those files under `/opt/lab-home`, which is not that namespace. If `event.action: executed` continues and `event.action: opened-file` stops, remove the `openat` lines and use one syscall rule again:
+
+```text
 -a always,exit -F arch=b64 -S openat,openat2 -k lab_open
 ```
 
-`arch=b64` is the audit name for both x86_64 and arm64. The open rule is not limited to a directory. A `dir=` filter was not shown to match paths inside a container mount namespace, so use Discover to keep the file events that matter:
+Then drop non-credential file events in the integration's processors, before they are indexed:
 
-```text
-file.path:*npmrc* or file.path:*.ssh* or file.path:*.vscode* or file.path:*.claude* or file.path:*.github/workflows*
+```yaml
+- drop_event:
+    when:
+      and:
+        - equals.event.action: opened-file
+        - not:
+            or:
+              - contains.file.path: ".npmrc"
+              - contains.file.path: "/.ssh"
+              - contains.file.path: "/.aws/credentials"
+              - contains.file.path: ".git-credentials"
+              - contains.file.path: "/.env"
+              - contains.file.path: "/.config/gh"
 ```
 
-The lab home inside each host is `/opt/lab-home`, so a `.npmrc` or `.ssh` path opened by the simulator would be under that directory. The marker files are under `/workspace/.vscode`, `/workspace/.claude`, and `/workspace/.github/workflows`. The harness does not open a real home directory.
+That condition uses `file.path`, which the M1 run already filled. The lab home inside each host is `/opt/lab-home`. The harness does not open a real home directory.
+
+## M1 run, 2026-11-28
+
+Recorded from Eniola's Mac. Apple Silicon M1, LinuxKit kernel 6.10, Elastic Agent 9.5.7, Fleet policy `npm-lab` revision 4. This repository did not re-run that collection.
+
+Telemetry works after Auditd Manager `socket_type` was changed from `multicast` to `unicast` in Fleet. In 15 minutes, `logs-auditd_manager.auditd-*` held 81,600 events. About 70 percent were `opened-file` events on shared libraries. Health checks added more: the listener's `node` HTTP get to `127.0.0.1:8080` and Verdaccio's busybox wget to `127.0.0.1:4873`, about every 2 seconds. Those intervals are now 30 seconds, with a 2 second start interval so `make telemetry-up` can still become healthy quickly.
+
+`container.name` and `container.id` were filled for `npm-lab-dev-1`, `npm-lab-dev-2`, and `npm-lab-ci-runner`, and empty on many other events. `process.executable`, `process.args`, `process.entity_id`, `process.parent.pid`, `file.path`, and `destination.ip` were present. `host.name` was the agent container id `f4dc6adef0b7` on every event. `lab.ci_job` had 5 documents, and `consumer`, `package.name`, `package.version`, `repo`, and `commit` parsed.
+
+An earlier failed start was a full Docker VM disk, not a fault in this repository.
+
+These rules in `detections/rules.ndjson` are written against those fields. They have not been scored on the 81,600 events. Importing them does not mean an alert fired.
 
 Memory caps on `make telemetry-up`, as ceilings rather than a measurement from an M1:
 
@@ -53,20 +105,19 @@ The simplest collector that can attribute a process to a container is one Elasti
 
 Per-container attribution is not a separate `host.id`. `host.id` is the Linux VM, shared by every container. The split is `container.id` and `container.name`, filled if `add_docker_metadata` can read `/proc/<pid>/cgroup` and the Docker socket. On 2026-11-28, on this development machine (Linux 6.12.113+, x86_64, not a Mac), a `pid: host` container could see a sibling container's cgroup path in the form `0::/../<64 hex characters>`, and that hex string was the sibling's container id. The same machine rejected audit control: `auditctl -s` returned `Operation not permitted` from a privileged `pid: host` container, and an `AUDIT_GET` on the audit netlink socket from the workspace also returned `EPERM`. No audit event was collected here. This machine is nested, so that refusal is not evidence about Docker Desktop.
 
-A public report from 2026-10-02 says a Docker Desktop kernel identifying itself as `7.0.14-linuxkit` was built with `CONFIG_AUDIT=y` and `CONFIG_AUDITSYSCALL=y`, and that opening the audit netlink socket succeeded there. The report is https://github.com/orbstack/orbstack/issues/2724. This lab did not repeat that probe, and the report does not say that syscall events or `container.id` were present. It is also not a statement about Docker Desktop 27.4. Whether the owner's M1 VM emits `execve`, `openat`, and `connect` events, and whether those events carry `container.id`, is the checklist below.
+A public report from 2026-10-02 says a Docker Desktop kernel identifying itself as `7.0.14-linuxkit` was built with `CONFIG_AUDIT=y` and `CONFIG_AUDITSYSCALL=y`, and that opening the audit netlink socket succeeded there. The report is https://github.com/orbstack/orbstack/issues/2724. The M1 run above is the measurement for kernel 6.10. It is not a measurement for every Desktop build.
 
-Gaps already known, before that run:
+Gaps that remain after that run:
 
-- No audit event from this repository has been shipped to Elastic Cloud.
-- `container.id` is unverified. If it is empty, the cgroup path above is the field to look for in the raw event, and the gap stands.
-- The Mac user's `~/.npmrc`, `~/.ssh`, and cloud credentials are not inside the Linux VM unless something bind-mounts them. The lab hosts do not. An audit rule cannot see files that are not on that VM.
-- The open rule records opens generally. It will include ordinary package-manager reads. The Discover filter above is how to look at the sensitive paths. It is not a tuned rule, and its noise level is unmeasured.
-- `destination.ip` may remain under a raw audit field until the integration assets map it. That mapping is unmeasured.
-- The CI job log is a JSON line written by `services/workload/ci-job.sh` with `dataset`, `host`, `repo`, `commit`, `consumer`, and `package.name` / `package.version`. It is a lab record of what the simulator installed. It is not a detection. It is shipped only if the agent policy collects that one file.
+- `container.id` and `container.name` are empty on many events. When they are empty, the event is not attributed to `dev-1`, `dev-2`, or `ci-runner`.
+- `host.name` is the agent container, one value for the whole VM. It does not name the lab host.
+- The Mac user's `~/.npmrc`, `~/.ssh`, and cloud credentials are not inside the Linux VM unless something bind-mounts them. The lab hosts do not.
+- The unfiltered `openat` rule indexed shared-library opens. The narrowed rules above are not yet what produced the 81,600 events.
+- The CI job log is a JSON line written by `services/workload/ci-job.sh`. The five `lab.ci_job` documents are that record. They are not a detection.
 - arm64 images are published for the pinned Node, Verdaccio, and Elastic Agent tags, and the Dockerfile picks the bun archive from `dpkg --print-architecture`. The safety run that exists was x86_64. It does not prove the M1 path.
 - The standalone policy in `services/telemetry/elastic-agent.yml.tpl` is still available when `FLEET_URL` is empty. `make telemetry-up` does not use that path. It requires `FLEET_URL` and `FLEET_ENROLLMENT_TOKEN`.
 
-The standalone policy uses the `audit/auditd` input, multicast socket type, `failure_mode: silent`, and the syscall rules above. Session metadata is enabled because that is the Auditd Manager setting aimed at `process.entity_id`. Put the same choices on the Fleet integration. Whether the containerised agent receives audit records on the M1 kernel is part of what this checklist is for.
+The standalone policy uses the `audit/auditd` input, `socket_type: unicast`, `failure_mode: silent`, and the syscall rules above. Session metadata is enabled because that is the Auditd Manager setting aimed at `process.entity_id`. The Fleet policy `npm-lab` needs the same socket type and the same rules. The M1 run already showed that unicast delivers events.
 
 Primary data stream to open in Kibana Discover:
 

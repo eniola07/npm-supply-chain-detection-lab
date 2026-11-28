@@ -50,10 +50,11 @@ x-lab-host: &lab-host
       condition: service_healthy
   healthcheck:
     test: ["CMD", "node", "-e", "process.exit(0)"]
-    interval: 2s
+    interval: 30s
     timeout: 3s
-    retries: 30
-    start_period: 5s
+    retries: 5
+    start_period: 40s
+    start_interval: 2s
 
 services:
   verdaccio:
@@ -76,10 +77,11 @@ services:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4873/-/ping"]
-      interval: 2s
+      interval: 30s
       timeout: 3s
-      retries: 30
-      start_period: 5s
+      retries: 5
+      start_period: 40s
+      start_interval: 2s
 
   listener:
     build:
@@ -104,10 +106,11 @@ services:
           "-e",
           "require('http').get('http://127.0.0.1:8080/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
         ]
-      interval: 2s
+      interval: 30s
       timeout: 3s
-      retries: 20
-      start_period: 3s
+      retries: 5
+      start_period: 40s
+      start_interval: 2s
 
   workload:
     <<: *lab-host
