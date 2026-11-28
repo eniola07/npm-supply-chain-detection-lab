@@ -11,6 +11,7 @@ python3 tests/check-secrets.py
 node tests/check-simulator.mjs
 python3 tests/check-catalogue.py
 python3 tests/check-references.py
+bash tests/check-correlate-now.sh
 
 python3 - <<'PY'
 import pathlib

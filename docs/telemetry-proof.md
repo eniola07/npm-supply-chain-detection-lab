@@ -88,6 +88,8 @@ These rules in `detections/rules.ndjson` are written against those fields. A lat
 
 A later single run on the same M1 and Docker Desktop, T0 01:18:59Z on 28 Nov 2026, used those version 2 rules. `make telemetry-check` printed the simulator summary once per host. 14 alerts: marker/beacon 1 per host, credential-read 1 per host, connect 1 per host, EQL shell sequence 3 on dev-1 only, package-name IOC 1 on ci-runner only, and ci-token-file 1 on ci-runner. The same counts are in `detections/README.md`. The shell sequence is unexplained by any dev-1-only branch in the simulator. The three hosts run one script, the beacon starts bun, and `max_signals: 3` can be filled by dev-1 because that host runs first. The payloads were not inspected.
 
+`SINCE=2026-11-28T01:18:59Z make correlate-now` on that Mac, with n8n 2.49.8, printed one incident. Hosts were ci-runner, dev-1, and dev-2. Six rules fired, 14 open alerts. `first_seen` was 2026-11-28T01:22:11.702Z and `last_seen` was 2026-11-28T01:23:17.101Z. Evidence was destination `172.28.200.11` and package `@lab/import-fixture`. This repository did not re-run that command.
+
 Memory caps on `make telemetry-up`, as ceilings rather than a measurement from an M1:
 
 | Container | Cap |

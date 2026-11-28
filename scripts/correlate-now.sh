@@ -4,15 +4,26 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-COMPOSE="${COMPOSE:-docker compose}"
+# COMPOSE is often two words, docker and compose. Quoting the whole value
+# looks up one command whose name contains a space, which macOS reports as not found.
+read -r -a compose_cmd <<< "${COMPOSE:-docker compose}"
+if [[ ${#compose_cmd[@]} -eq 0 || -z "${compose_cmd[0]}" ]]; then
+  echo "COMPOSE is empty" >&2
+  exit 1
+fi
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-npm-supply-chain-lab}"
 
+if [[ "${CORRELATE_NOW_ARGV_CHECK:-}" == "1" ]]; then
+  "${compose_cmd[@]}" version
+  exit $?
+fi
+
 python3 scripts/require-elastic-env.py
-"$COMPOSE" --profile correlation up -d n8n
+"${compose_cmd[@]}" --profile correlation up -d n8n
 
 ready=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-  if "$COMPOSE" --profile correlation exec -T n8n n8n --help >/dev/null 2>&1; then
+  if "${compose_cmd[@]}" --profile correlation exec -T n8n n8n --help >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -23,8 +34,8 @@ if [[ "$ready" -ne 1 ]]; then
   exit 1
 fi
 
-"$COMPOSE" --profile correlation cp correlation/npm-lab-incident.json n8n:/tmp/npm-lab-incident.json
-"$COMPOSE" --profile correlation exec -T \
+"${compose_cmd[@]}" --profile correlation cp correlation/npm-lab-incident.json n8n:/tmp/npm-lab-incident.json
+"${compose_cmd[@]}" --profile correlation exec -T \
   -e N8N_RUNNERS_BROKER_PORT=5690 \
   -e N8N_PORT=5699 \
   -e N8N_BLOCK_ENV_ACCESS_IN_NODE=false \
@@ -36,7 +47,7 @@ if [[ -n "${SINCE:-}" ]]; then
 fi
 
 set +e
-raw="$("$COMPOSE" --profile correlation exec -T \
+raw="$("${compose_cmd[@]}" --profile correlation exec -T \
   -e N8N_RUNNERS_BROKER_PORT=5690 \
   -e N8N_PORT=5699 \
   -e N8N_BLOCK_ENV_ACCESS_IN_NODE=false \
