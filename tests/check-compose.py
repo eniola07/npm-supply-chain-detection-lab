@@ -195,8 +195,13 @@ else:
     if n8n.get("image") != "n8nio/n8n:2.49.8":
         fail(f"n8n image is {n8n.get('image')!r}")
     n8n_limit = as_bytes(n8n.get("mem_limit"))
-    if n8n_limit is None or n8n_limit > 256 * 1024 * 1024:
+    if n8n_limit != 640 * 1024 * 1024:
         fail(f"n8n mem_limit is {n8n.get('mem_limit')!r}")
+    env_preview = n8n.get("environment") or {}
+    if isinstance(env_preview, list):
+        env_preview = dict(item.split("=", 1) for item in env_preview if "=" in item)
+    if env_preview.get("NODE_OPTIONS") != "--max-old-space-size=512":
+        fail(f"n8n NODE_OPTIONS is {env_preview.get('NODE_OPTIONS')!r}")
     if n8n.get("privileged"):
         fail("n8n is privileged")
     n8n_networks = n8n.get("networks") or {}

@@ -244,7 +244,7 @@ services:
   n8n:
     profiles: ["correlation"]
     image: n8nio/n8n:2.49.8
-    mem_limit: 256m
+    mem_limit: 640m
     ports:
       - "127.0.0.1:5678:5678"
     volumes:
@@ -259,6 +259,6 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      NODE_OPTIONS: "--max-old-space-size=192"
+      NODE_OPTIONS: "--max-old-space-size=512"
       ELASTIC_URL: ${ELASTIC_URL:-}
       ELASTIC_API_KEY: ${ELASTIC_API_KEY:-}

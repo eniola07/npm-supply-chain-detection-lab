@@ -1,4 +1,4 @@
-.PHONY: up simulate clean test telemetry-up telemetry-check correlation-up
+.PHONY: up simulate clean test telemetry-up telemetry-check correlation-up correlate-now
 
 COMPOSE ?= docker compose
 export COMPOSE_PROJECT_NAME := npm-supply-chain-lab
@@ -29,3 +29,6 @@ telemetry-check: telemetry-up
 correlation-up:
 	python3 scripts/require-elastic-env.py
 	$(COMPOSE) --profile correlation up -d n8n
+
+correlate-now:
+	./scripts/correlate-now.sh

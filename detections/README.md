@@ -2,7 +2,26 @@
 
 The notes A01–D01 are hypotheses. They are not queries. Simulator package names, beacon strings, and marker text in those notes are ground truth for evaluation.
 
-`rules.ndjson` is a separate demo import for Kibana. Six rules, version 2, enabled. Re-import overwrites the same rule ids. Each rule allows at most 3 alerts per run and suppresses further alerts for the same `container.name` for 30 minutes, so one host produces about one alert per rule per `make telemetry-check`. The M1 auditd documents have `process.parent.pid` and `process.entity_id`. They do not have `process.parent.executable` or `process.parent.name`. These queries have not been scored again after the hour of 295 alerts.
+`rules.ndjson` is a separate demo import for Kibana. Six rules, version 2. Re-import overwrites the same rule ids. `lab-behaviour-spawn-shell` changed from a query rule to an EQL rule. Kibana will not overwrite a rule when the type changes. Delete the old query rule, then import this file.
+
+Each rule allows at most 3 alerts per run and suppresses further alerts for the same `container.name` for 30 minutes. The M1 auditd documents have `process.parent.pid` and `process.entity_id`. They do not have `process.parent.executable` or `process.parent.name`.
+
+## Measured run, 28 Nov 2026
+
+One run on an Apple Silicon M1 with Docker Desktop. T0 was 01:18:59Z. The tuned version 2 rules were enabled. `make telemetry-check` printed the simulator summary three times, once per host. 14 alerts in total:
+
+| Rule | Alerts |
+| --- | --- |
+| `lab-ioc-marker-or-beacon` | 1 on dev-1, 1 on dev-2, 1 on ci-runner |
+| `lab-behaviour-credential-read` | 1 on dev-1, 1 on dev-2, 1 on ci-runner |
+| `lab-behaviour-nonregistry-connect` | 1 on dev-1, 1 on dev-2, 1 on ci-runner |
+| `lab-behaviour-spawn-shell` | 3 on dev-1, none on dev-2 or ci-runner |
+| `lab-ioc-package-name` | 1 on ci-runner only |
+| `lab-behaviour-ci-token-file` | 1 on ci-runner |
+
+The behaviour rules for credential reads and connections saw all three hosts. The package-name IOC saw only the CI runner. That is the comparison this demo is for: a renamed package drops out of the IOC, and the behaviour rules do not use the package name.
+
+The shell sequence did not come from a dev-1-only path in the simulator. `dev-1`, `dev-2`, and `ci-runner` run the same `simulate.sh`. The lifecycle script is `bun /opt/lab/beacon.js lifecycle-override`, and the import path starts bun with `spawnSync`. Neither is a shell. The sequence can still match a shell that npm starts, or the bash process that runs the script, if a node or npm exec falls in the previous 30 seconds. The rule also stops after 3 alerts in one execution (`max_signals` is 3 for the whole run, not per host), and `make telemetry-check` runs dev-1 first. Three sequences on dev-1 would fill that cap before the other two hosts. The alert documents were not opened here, so that cap is a fitting explanation and not a confirmed event trace. Nothing in the scenario list itself explains a dev-1-only shell.
 
 | Rule | What it is for | Renamed package |
 | --- | --- | --- |
