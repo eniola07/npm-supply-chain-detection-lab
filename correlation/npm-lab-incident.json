@@ -24,11 +24,24 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://YOUR-DEPLOYMENT.es.example:443/.alerts-security.alerts-default/_search",
+        "url": "={{ $env.ELASTIC_URL }}/.alerts-security.alerts-default/_search",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\"size\": 200, \"query\": {\"bool\": {\"filter\": [{\"range\": {\"@timestamp\": {\"gte\": \"now-30m\"}}}, {\"terms\": {\"container.name\": [\"npm-lab-dev-1\", \"npm-lab-dev-2\", \"npm-lab-ci-runner\"]}}]}}}",
-        "options": {}
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=ApiKey {{ $env.ELASTIC_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
       },
       "id": "a1b2c3d4-2222-4222-8222-222222222222",
       "name": "Poll alert index",

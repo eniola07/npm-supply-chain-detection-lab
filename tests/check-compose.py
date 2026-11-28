@@ -5,10 +5,11 @@ import json
 import pathlib
 import sys
 
-default_path, full_path, telemetry_path = sys.argv[1:]
+default_path, full_path, telemetry_path, correlation_path = sys.argv[1:]
 default = json.loads(pathlib.Path(default_path).read_text())
 full = json.loads(pathlib.Path(full_path).read_text())
 telemetry_config = json.loads(pathlib.Path(telemetry_path).read_text())
+correlation_config = json.loads(pathlib.Path(correlation_path).read_text())
 
 errors = []
 
@@ -181,6 +182,37 @@ log_mounts = [
 ]
 if len(log_mounts) != 1 or log_mounts[0].get("source") != "ci-runner-workspace" or log_mounts[0].get("read_only") is not True:
     fail(f"elastic-agent CI log mount is {log_mounts}")
+
+for name in ("dev-1", "dev-2", "ci-runner", "elastic-agent", "elasticsearch", "kibana"):
+    if name in correlation_config.get("services", {}):
+        fail(f"{name} is in the correlation profile")
+n8n = correlation_config.get("services", {}).get("n8n")
+if n8n is None:
+    fail("correlation profile is missing n8n")
+else:
+    if n8n.get("profiles") != ["correlation"]:
+        fail(f"n8n profiles are {n8n.get('profiles')}")
+    if n8n.get("image") != "n8nio/n8n:2.49.8":
+        fail(f"n8n image is {n8n.get('image')!r}")
+    n8n_limit = as_bytes(n8n.get("mem_limit"))
+    if n8n_limit is None or n8n_limit > 256 * 1024 * 1024:
+        fail(f"n8n mem_limit is {n8n.get('mem_limit')!r}")
+    if n8n.get("privileged"):
+        fail("n8n is privileged")
+    n8n_networks = n8n.get("networks") or {}
+    if isinstance(n8n_networks, list):
+        n8n_network_names = set(n8n_networks)
+    else:
+        n8n_network_names = set(n8n_networks)
+    if "simulation" in n8n_network_names:
+        fail("n8n is attached to the simulation network")
+    env = n8n.get("environment") or {}
+    if isinstance(env, list):
+        env = dict(item.split("=", 1) for item in env if "=" in item)
+    if env.get("ELASTIC_API_KEY"):
+        fail("rendered n8n environment contains an API key")
+    if env.get("ELASTIC_URL"):
+        fail("rendered n8n environment contains an Elastic URL")
 
 if errors:
     print("\n".join(errors))

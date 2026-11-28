@@ -8,6 +8,9 @@ networks:
   simulation:
     driver: bridge
     internal: true
+    ipam:
+      config:
+        - subnet: 172.28.200.0/24
   telemetry:
     driver: bridge
 
@@ -19,6 +22,7 @@ volumes:
   ci-runner-workspace:
   es-data:
   elastic-agent-state:
+  n8n-data:
 
 x-lab-host: &lab-host
   image: npm-supply-chain-lab-host:local
@@ -61,7 +65,8 @@ services:
     image: verdaccio/verdaccio:6.11.3
     mem_limit: 192m
     networks:
-      - simulation
+      simulation:
+        ipv4_address: 172.28.200.10
     read_only: true
     tmpfs:
       - /tmp
@@ -87,7 +92,8 @@ services:
     build:
       context: ./services/listener
     networks:
-      - simulation
+      simulation:
+        ipv4_address: 172.28.200.11
     read_only: true
     tmpfs:
       - /tmp
@@ -234,3 +240,25 @@ services:
       FLEET_ENROLLMENT_TOKEN: ${FLEET_ENROLLMENT_TOKEN:-}
       STATE_PATH: /usr/share/elastic-agent/state
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
+
+  n8n:
+    profiles: ["correlation"]
+    image: n8nio/n8n:2.49.8
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_LISTEN_ADDRESS: "0.0.0.0"
+      GENERIC_TIMEZONE: UTC
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_OPTIONS: "--max-old-space-size=192"
+      ELASTIC_URL: ${ELASTIC_URL:-}
+      ELASTIC_API_KEY: ${ELASTIC_API_KEY:-}

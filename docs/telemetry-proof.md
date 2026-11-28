@@ -84,7 +84,7 @@ Telemetry works after Auditd Manager `socket_type` was changed from `multicast` 
 
 An earlier failed start was a full Docker VM disk, not a fault in this repository.
 
-These rules in `detections/rules.ndjson` are written against those fields. They have not been scored on the 81,600 events. Importing them does not mean an alert fired.
+These rules in `detections/rules.ndjson` are written against those fields. A later hour on Fleet revision 5, with the fallback `openat` rule, the `drop_event` processor, and the six rules enabled, produced 295 alerts, all with `host.name` `f4dc6adef0b7`: nonregistry-connect 81 (dev-1 25, dev-2 25, ci-runner 31), credential-read 80, IOC package-name 61 (44 with an empty `container.name`), ci-token-file 43, IOC marker/beacon 30 (10 per host), spawn-shell 0. Auditd actions in that window were about 1.16k `executed`, 1.04k `end`, 1.06k with a null action, 366 `connected-to`, and 129 `opened-file`. The `drop_event` processor is what cut file volume. One ci-token-file sample was `node /usr/local/bin/npm install` opening `.npmrc`, which is npm itself. Version 2 of the rules is the tune for that sample. It has not been counted again. `process.parent.executable` and `process.parent.name` were not in the reported auditd fields.
 
 Memory caps on `make telemetry-up`, as ceilings rather than a measurement from an M1:
 
