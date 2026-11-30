@@ -6,7 +6,7 @@ The research question, evaluation arms, and milestone list are in [docs/PLAN.md]
 
 The current tree is the safety stage of that plan. It replays a few bounded, inert install behaviours so later detections have something honest to measure. The behaviours are inspired by public reporting on Shai-Hulud (September 2025), Shai-Hulud 2.0 (November 2025, including a Bun runtime started from a lifecycle script), and ChainDrop (August 2026). This repository does not contain those campaigns, and it does not propagate anything.
 
-Detection rules and the n8n investigation workflow are not written yet. The catalogue under `detections/` is hypotheses only.
+Detection rules are in `detections/rules.ndjson` (see `detections/README.md`). The n8n workflow that groups their alerts into one incident is in `correlation/`. Its report step is a template by default. `correlation/npm-lab-incident.ai.json` is an optional variant that drafts the report with a local Ollama model, and nothing else in the lab needs a model.
 
 ## Honesty and safety
 
@@ -16,7 +16,7 @@ The only lab-only override is an `allowScripts` entry for the pinned package `@l
 
 The harness:
 
-- reads only `/opt/lab-fixtures/fake.npmrc` and `/opt/lab-fixtures/fake-cloud-creds`, which the image creates and which contain an obvious canary string
+- reads only three synthetic credential-shaped files in its home (`~/.npmrc`, `~/.aws/credentials`, `~/.ssh/id_ed25519`), which `simulate.sh` creates from fixtures and which contain an obvious canary string, then runs one fixed `uname -sr` through a shell
 - posts the constant `{"beacon":"LAB-BEACON-CONSTANT"}` to a listener on the lab network, and never posts file contents
 - writes non-executable `INERT-LAB-MARKER.txt` files under `.github/workflows/`, `.claude/`, and `.vscode/` in the container workspace
 
@@ -92,7 +92,7 @@ scripts/sandbox-untrusted-repo.sh --copy --network ~/src/take-home -- npm ci --i
 If the checkout already ran on the host, this repository has no measurement for that machine. Check the host for the same behaviours the harness replays and `detections/` lists as hypotheses:
 
 - a second runtime, especially Bun, started from the install ([B01](detections/B01.md))
-- a read of a credential-shaped file such as `~/.npmrc` or `~/.ssh` ([B02](detections/B02.md)). The harness does not open a real home directory. It reads only `/opt/lab-fixtures/fake.npmrc` and `/opt/lab-fixtures/fake-cloud-creds`, which the image creates.
+- a read of a credential-shaped file such as `~/.npmrc` or `~/.ssh` ([B02](detections/B02.md)). The harness does not open a real home directory. It reads only the three synthetic files named above, which `simulate.sh` creates from fixtures.
 - an outbound connection from that process (also [B02](detections/B02.md)). In the lab the only connection is the local listener.
 - a new or changed file under `.vscode/`, `.claude/`, or `.github/workflows/` ([B03](detections/B03.md))
 

@@ -25,8 +25,9 @@ RUN apt-get update \
  && useradd --uid 10001 --gid 10001 --home-dir /opt/lab-home --create-home --shell /usr/sbin/nologin lab
 
 COPY beacon.js fs-audit.js simulate.sh ci-job.sh /opt/lab/
-COPY fixtures/fake.npmrc fixtures/fake-cloud-creds /opt/lab-fixtures/
+COPY fixtures/fake.npmrc fixtures/fake-cloud-creds fixtures/fake-ssh-key /opt/lab-fixtures/
 COPY fixtures/DO-NOT-READ.txt /opt/lab-decoy/DO-NOT-READ.txt
+COPY harness/ /opt/lab/harness/
 COPY packages/ /opt/lab/packages/
 COPY consumers/ /opt/lab/consumers/
 

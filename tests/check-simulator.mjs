@@ -70,16 +70,17 @@ const reads = [...beacon.matchAll(/readFile(?:Sync)?\(\s*([^,\n]+)/g)].map((matc
 if (reads.length !== 1 || reads[0] !== "fixturePath") {
   fail(`beacon reads unexpected targets: ${reads.join(", ") || "none"}`);
 }
-for (const required of [
-  '"/opt/lab-fixtures/fake.npmrc"',
-  '"/opt/lab-fixtures/fake-cloud-creds"',
-]) {
+for (const required of ['".npmrc"', '".aws"', '"credentials"', '".ssh"', '"id_ed25519"']) {
   if (!beacon.includes(required)) {
-    fail(`beacon is missing fixture constant ${required}`);
+    fail(`beacon is missing credential path part ${required}`);
   }
 }
+const spawns = [...beacon.matchAll(/Bun\.spawnSync\(([^\n]+)/g)].map((match) => match[1].trim());
+if (spawns.length !== 1 || !spawns[0].startsWith('["/bin/sh", "-c", "uname -sr"]')) {
+  fail("beacon may start only the fixed recon shell command");
+}
 if (beacon.includes("/opt/lab-decoy") || beacon.includes("/home") || beacon.includes("/root")) {
-  fail("beacon names a path outside the two fixtures and the marker dirs");
+  fail("beacon names a path outside the three credential files and the marker dirs");
 }
 if (!beacon.includes('JSON.stringify({ beacon: BEACON })')) {
   fail("beacon body is not the constant identifier");

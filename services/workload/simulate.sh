@@ -25,8 +25,19 @@ fund=false
 update-notifier=false
 EOF
 
+# The fake worm reads three credential-shaped files in $HOME. Create the other two
+# here with bash redirection only, so no helper process such as cp or cat opens
+# them. The detection rules exclude this script by name.
+mkdir -p "$HOME/.aws" "$HOME/.ssh"
+( umask 077
+  printf '%s\n' "$(< /opt/lab-fixtures/fake-cloud-creds)" > "$HOME/.aws/credentials"
+  printf '%s\n' "$(< /opt/lab-fixtures/fake-ssh-key)" > "$HOME/.ssh/id_ed25519" )
+
 pnpm config set registry http://verdaccio:4873/
 pnpm config set @lab:registry http://verdaccio:4873/
+# pnpm rewrites ~/.npmrc and drops comments, so add the canary line afterwards. The
+# payload checks for it before it reads the file.
+printf '%s\n' "# lab-fixture-canary=LAB-CANARY-FIXTURE-ONLY" >> "$HOME/.npmrc"
 
 node --version | tee /workspace/versions.txt
 npm --version | tee -a /workspace/versions.txt
@@ -34,14 +45,8 @@ pnpm --version | tee -a /workspace/versions.txt
 bun --version | tee -a /workspace/versions.txt
 
 requests() {
-  node -e '
-    fetch(process.env.LAB_LISTENER_URL + "/requests")
-      .then(async (response) => {
-        if (!response.ok) process.exit(1);
-        process.stdout.write(await response.text());
-      })
-      .catch(() => process.exit(1));
-  '
+  # A labelled script, so the detection rules can tell harness checks from the payload.
+  node /opt/lab/harness/listener-check.js
 }
 
 request_count() {

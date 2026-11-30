@@ -6,7 +6,35 @@ The notes A01–D01 are hypotheses. They are not queries. Simulator package name
 
 Each rule allows at most 3 alerts per run and suppresses further alerts for the same `container.name` for 30 minutes. The M1 auditd documents have `process.parent.pid` and `process.entity_id`. They do not have `process.parent.executable` or `process.parent.name`.
 
-## Measured run, 28 Nov 2026
+## Version 3 rules
+
+Version 3 fixes three problems found when the alert documents of the first run were opened. Open and connect events carry `process.title` but no `process.args`, so the npm exclusions never worked on them. The harness check `node -e fetch(.../requests)` fired the connect rule. The harness `npm unpublish @lab/import-fixture@1.0.0` fired the package-name rule. Changes:
+
+- npm and pnpm are excluded by `process.title`. The lab harness scripts (`simulate.sh`, `ci-job.sh`, `/opt/lab/harness/*`) are excluded by title too. The listener check is now `/opt/lab/harness/listener-check.js`.
+- `lab-ioc-package-name` matches `process.working_directory` inside `node_modules/@lab/<package>`, which is install-time evidence, not command arguments.
+- `lab-behaviour-spawn-shell` joins a node or bun process that is not npm to the shell it starts (`process.pid` to `process.parent.pid`). `max_signals` is 100 on every rule, because an EQL sequence writes building-block alerts that count against the cap. With a cap of 3, only the first host that ran got a shell alert.
+- Alert suppression keeps one alert per container for 30 minutes and represents the group by its first event. Harness events that match first hide the payload's events behind one alert. The harness exclusions are what stop that.
+
+The payload (`beacon.js`) now opens `~/.npmrc`, `~/.aws/credentials` and `~/.ssh/id_ed25519` (synthetic), starts `sh -c "uname -sr"`, and posts to the listener from bun.
+
+### Version 3 measured run, 28 Nov 2026
+
+One run on the same M1 host. T0 was 02:52:41Z. `simulate.sh` ran in `dev-1` and `dev-2` and `ci-job.sh` ran in `ci-runner`. Every alert since T0 was opened and checked against the auditd events behind it. 14 alerts were visible and 6 building-block alerts (two per EQL sequence) were hidden, 20 documents in all. None was caused by the harness. Every alert's process was the payload (`bun /opt/lab/beacon.js`) or the npm lifecycle shell that started it, and the harness connections to the listener were present in auditd but fired nothing.
+
+| Rule | dev-1 | dev-2 | ci-runner |
+| --- | --- | --- | --- |
+| Credential read (`.npmrc`, by bun) | 1 | 1 | 1 |
+| CI token or credential read | n/a | n/a | 1 |
+| node or bun connected to `172.28.200.11:8080` | 1 | 1 | 1 |
+| node or bun started a shell outside npm (sequence) | 1 | 1 | 1 |
+| IOC: package name | 1 | 0 | 1 |
+| IOC: marker file or beacon path | 1 | 0 | 1 |
+
+The two zeros are suppression, not a miss. The failed first attempt at 02:21Z had already raised the `dev-2` IOC alerts, and the 30 minute suppression window ran from alert creation, so the new `dev-2` events were folded into that older alert. Their `docs_count` is 18 (marker) and 38 (package name), and their suppression end is 02:52:48Z and 02:52:47Z. The `.aws` and `.ssh` opens are in auditd for all three hosts, but suppression shows only the first credential open per host (`.npmrc`). The sequence alert's `kibana.alert.original_time` is the rule run time, not the event time. The event times are on its building-block alerts.
+
+The run below used the version 2 rules and is superseded.
+
+## Superseded measured run, 28 Nov 2026
 
 One run on an Apple Silicon M1 with Docker Desktop. T0 was 01:18:59Z. The tuned version 2 rules were enabled. `make telemetry-check` printed the simulator summary three times, once per host. 14 alerts in total:
 

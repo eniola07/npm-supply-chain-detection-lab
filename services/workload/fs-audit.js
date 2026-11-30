@@ -2,13 +2,15 @@
 
 // Optional preload used by the safety test. The lifecycle script does not
 // load this file. It fails the process if JavaScript reads any path other
-// than the two lab fixtures.
+// than the three synthetic credential files.
 
 const fs = require("node:fs");
 
+const home = process.env.HOME || "/opt/lab-home";
 const allowed = new Set([
-  "/opt/lab-fixtures/fake.npmrc",
-  "/opt/lab-fixtures/fake-cloud-creds",
+  home + "/.npmrc",
+  home + "/.aws/credentials",
+  home + "/.ssh/id_ed25519",
 ]);
 
 function guard(filePath) {

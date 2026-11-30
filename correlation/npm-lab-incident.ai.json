@@ -1,0 +1,312 @@
+{
+  "name": "Group npm lab alerts into one incident",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1111-4111-8111-111111111111",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ELASTIC_URL }}/.alerts-security.alerts-default/_search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ size: 500, query: { bool: { filter: [{ range: { '@timestamp': { gte: $env.SINCE || 'now-30m' } } },{ term: { 'kibana.alert.workflow_status': 'open' } },{ term: { 'kibana.alert.rule.tags': 'npm-lab' } }] } } }) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=ApiKey {{ $env.ELASTIC_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-2222-4222-8222-222222222222",
+      "name": "Poll alert index",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "function isLoopback(ip) {\n  if (!ip || typeof ip !== \"string\") return false;\n  const value = ip.trim().toLowerCase();\n  if (value === \"::1\") return true;\n  return value.startsWith(\"127.\");\n}\n\nfunction dig(src, dotted) {\n  const parts = dotted.split(\".\");\n  let cur = src;\n  for (const part of parts) {\n    if (cur == null || typeof cur !== \"object\" || !(part in cur)) {\n      cur = undefined;\n      break;\n    }\n    cur = cur[part];\n  }\n  if (cur !== undefined && cur !== null && cur !== \"\") return cur;\n  if (Object.prototype.hasOwnProperty.call(src, dotted) && src[dotted] !== \"\") return src[dotted];\n  return undefined;\n}\n\nconst alerts = [];\nfor (const item of $input.all()) {\n  const body = item.json || {};\n  const hits = body.hits && Array.isArray(body.hits.hits) ? body.hits.hits : [body];\n  for (const hit of hits) alerts.push(hit._source || hit);\n}\n\nlet blockSkipped = 0;\nconst kept = [];\nfor (const src of alerts) {\n  if (!src || typeof src !== \"object\") continue;\n  const status = dig(src, \"kibana.alert.workflow_status\");\n  if (status && status !== \"open\") continue;\n  // EQL sequence alerts come with building-block alerts for each event in the sequence.\n  // Kibana hides those by default, so an analyst never counts them.\n  if (dig(src, \"kibana.alert.building_block_type\")) {\n    blockSkipped += 1;\n    continue;\n  }\n  const tags = dig(src, \"kibana.alert.rule.tags\") || src.tags || [];\n  const tagList = Array.isArray(tags) ? tags : [String(tags)];\n  if (tagList.length && !tagList.includes(\"npm-lab\")) continue;\n  const container = dig(src, \"container.name\") || \"\";\n  const args = JSON.stringify(dig(src, \"process.args\") || \"\");\n  const packages = args.match(/@lab\\/[A-Za-z0-9._-]+/g) || [];\n  const destRaw = dig(src, \"destination.ip\") || \"\";\n  const dest = destRaw && !isLoopback(String(destRaw)) ? String(destRaw) : \"\";\n  const ruleId = dig(src, \"kibana.alert.rule.rule_id\") || \"\";\n  const ruleName = dig(src, \"kibana.alert.rule.name\") || ruleId;\n  // original_time is when the event happened. @timestamp is when the rule created the alert.\n  const seen = dig(src, \"kibana.alert.original_time\") || dig(src, \"@timestamp\") || null;\n  if (!container && packages.length === 0 && !dest) continue;\n  kept.push({ container: String(container), packages, dest, ruleId: String(ruleId), ruleName: String(ruleName), seen });\n}\n\nconst parent = [];\nfunction find(i) {\n  while (parent[i] !== i) {\n    parent[i] = parent[parent[i]];\n    i = parent[i];\n  }\n  return i;\n}\nfunction unite(a, b) {\n  const pa = find(a);\n  const pb = find(b);\n  if (pa !== pb) parent[pa] = pb;\n}\nconst keyOf = new Map();\nfunction kid(name) {\n  if (!keyOf.has(name)) {\n    keyOf.set(name, parent.length);\n    parent.push(parent.length);\n  }\n  return keyOf.get(name);\n}\nfor (const alert of kept) {\n  const ids = [];\n  if (alert.container) ids.push(kid(\"c:\" + alert.container));\n  for (const pkg of alert.packages) ids.push(kid(\"p:\" + pkg));\n  if (alert.dest) ids.push(kid(\"d:\" + alert.dest));\n  for (let i = 1; i < ids.length; i += 1) unite(ids[0], ids[i]);\n  alert.ids = ids;\n}\nconst buckets = new Map();\nfor (const alert of kept) {\n  if (!alert.ids.length) continue;\n  const root = find(alert.ids[0]);\n  if (!buckets.has(root)) buckets.set(root, []);\n  buckets.get(root).push(alert);\n}\nconst chosen = [];\nfor (const group of buckets.values()) {\n  if (group.some((alert) => alert.container || alert.packages.length || alert.dest)) {\n    chosen.push(...group);\n  }\n}\nif (!chosen.length) {\n  return [{ json: { incident: false, summary: \"No open npm-lab alerts in the window.\" } }];\n}\nconst hosts = new Set();\nconst packages = new Set();\nconst dests = new Set();\nconst rules = new Map();\nlet first = null;\nlet last = null;\nfor (const alert of chosen) {\n  if (alert.container) hosts.add(alert.container);\n  for (const pkg of alert.packages) packages.add(pkg);\n  if (alert.dest) dests.add(alert.dest);\n  const id = alert.ruleId || alert.ruleName || \"unknown\";\n  if (!rules.has(id)) rules.set(id, { rule_id: alert.ruleId || null, name: alert.ruleName || null, count: 0 });\n  rules.get(id).count += 1;\n  if (alert.seen) {\n    const stamp = String(alert.seen);\n    if (!first || stamp < first) first = stamp;\n    if (!last || stamp > last) last = stamp;\n  }\n}\nconst hostList = [...hosts].sort();\nconst ruleList = [...rules.values()].sort((a, b) => String(a.rule_id).localeCompare(String(b.rule_id)));\nconst summary = \"One incident across \" + hostList.length + \" hosts and \" + ruleList.length + \" rules, \" + chosen.length + \" open alerts.\";\nreturn [{\n  json: {\n    incident: true,\n    open_alerts: chosen.length,\n    building_blocks_excluded: blockSkipped,\n    hosts: hostList,\n    rules_fired: ruleList,\n    first_seen: first,\n    last_seen: last,\n    evidence: {\n      destination_ips: [...dests].sort(),\n      package_names: [...packages].sort(),\n    },\n    summary,\n  },\n}];"
+      },
+      "id": "a1b2c3d4-3333-4333-8333-333333333333",
+      "name": "Group into incidents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-5555-4555-8555-555555555555",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ELASTIC_URL }}/logs-auditd_manager.auditd-*/_search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ size: 1000, sort: [{ '@timestamp': 'asc' }], _source: [\"@timestamp\", \"container.name\", \"event.action\", \"process.executable\", \"process.title\", \"process.args\", \"process.pid\", \"process.parent.pid\", \"process.working_directory\", \"file.path\", \"destination.ip\", \"destination.port\"],\n query: { bool: { filter: [\n  { terms: { 'container.name': $json.incident ? $json.hosts : ['none'] } },\n  { range: { '@timestamp': { gte: $json.incident ? new Date(Date.parse($json.first_seen) - 120000).toISOString() : 'now-1m', lte: $json.incident ? new Date(Date.parse($json.last_seen) + 180000).toISOString() : 'now' } } }\n ], should: [\n  { bool: { filter: [ { term: { 'event.action': 'executed' } }, { bool: { minimum_should_match: 1, should: [\n    { wildcard: { 'process.executable': '*/sh' } }, { wildcard: { 'process.executable': '*/bash' } }, { wildcard: { 'process.executable': '*/dash' } },\n    { wildcard: { 'process.executable': '*/curl' } }, { wildcard: { 'process.executable': '*/wget' } }, { wildcard: { 'process.executable': '*/bun' } },\n    { wildcard: { 'process.args': '*beacon.js*' } }, { wildcard: { 'process.working_directory': '*node_modules/@lab/*' } } ] } } ] } },\n  { bool: { filter: [ { term: { 'event.action': 'opened-file' } }, { bool: { minimum_should_match: 1, should: [\n    { wildcard: { 'file.path': '*.npmrc' } }, { wildcard: { 'file.path': '*/.ssh/*' } }, { wildcard: { 'file.path': '*/.aws/credentials' } },\n    { wildcard: { 'file.path': '*.git-credentials' } }, { wildcard: { 'file.path': '*INERT-LAB-MARKER.txt' } }, { wildcard: { 'file.path': '*/.config/gh/*' } } ] } } ] } },\n  { bool: { filter: [ { term: { 'event.action': 'connected-to' } } ], must_not: [ { terms: { 'destination.ip': ['127.0.0.1', '127.0.0.11', '172.28.200.10'] } }, { terms: { 'destination.port': [53, 4873] } } ] } }\n ], minimum_should_match: 1 } } }) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=ApiKey {{ $env.ELASTIC_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-8001-4001-8001-000000000001",
+      "name": "Pull raw auditd events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns the grouped incident, the alert documents and the raw auditd events into a compact, plain-text\n// input for the analyst model. Every line is computed from data. No JSON braces (the chain treats them as template variables).\nconst incident = $('Group into incidents').first().json;\nfunction dig(src, dotted) {\n  let cur = src;\n  for (const part of dotted.split(\".\")) {\n    if (cur == null || typeof cur !== \"object\" || !(part in cur)) { cur = undefined; break; }\n    cur = cur[part];\n  }\n  if (cur !== undefined && cur !== null && cur !== \"\") return cur;\n  if (src && Object.prototype.hasOwnProperty.call(src, dotted) && src[dotted] !== \"\") return src[dotted];\n  return undefined;\n}\nconst clean = (v, max) => {\n  const t = String(v == null ? \"\" : v).replace(/[{}]/g, \"\").replace(/\\s+/g, \" \").trim();\n  return t.length > max ? t.slice(0, max - 1) + \"\u2026\" : t;\n};\nconst list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);\nconst hhmmss = (iso) => (String(iso).match(/T(\\d\\d:\\d\\d:\\d\\d)/) || [, String(iso)])[1] + \"Z\";\n\nif (!incident.incident) {\n  return [{ json: { incident: false, analyst_input: \"NO OPEN ALERTS in the window. Nothing to report.\", events_shown: 0 } }];\n}\n\n// ---- Alerts (same filter as the grouping step), folded to rule x workload\nconst alertRows = new Map();\nfor (const item of $('Poll alert index').all()) {\n  const body = item.json || {};\n  const hits = body.hits && Array.isArray(body.hits.hits) ? body.hits.hits : [body];\n  for (const hit of hits) {\n    const src = hit._source || hit;\n    if (!src || typeof src !== \"object\") continue;\n    const st = dig(src, \"kibana.alert.workflow_status\");\n    if (st && st !== \"open\") continue;\n    if (dig(src, \"kibana.alert.building_block_type\")) continue;\n    const tags = list(dig(src, \"kibana.alert.rule.tags\"));\n    if (tags.length && !tags.includes(\"npm-lab\")) continue;\n    const rule = String(dig(src, \"kibana.alert.rule.name\") || dig(src, \"kibana.alert.rule.rule_id\") || \"?\");\n    const wl = String(dig(src, \"container.name\") || \"unknown\");\n    const key = rule + \"|\" + wl;\n    const ts = String(dig(src, \"kibana.alert.original_time\") || dig(src, \"@timestamp\") || \"\");\n    const detail = [\n      dig(src, \"file.path\") && /\\.npmrc|\\.aws|\\.ssh|credentials|token|INERT-LAB-MARKER|\\.env|\\.config\\/gh/.test(String(dig(src, \"file.path\"))) ? \"file=\" + dig(src, \"file.path\") : \"\",\n      dig(src, \"destination.ip\") ? \"dest=\" + dig(src, \"destination.ip\") + \":\" + (dig(src, \"destination.port\") || \"?\") : \"\",\n      dig(src, \"process.title\") ? \"process=\" + clean(String(dig(src, \"process.title\")).split(/\\r?\\n/)[0], 80) : \"\",\n      dig(src, \"process.working_directory\") && /node_modules\\/@lab/.test(String(dig(src, \"process.working_directory\"))) ? \"cwd=\" + dig(src, \"process.working_directory\") : \"\",\n    ].filter(Boolean).join(\" \");\n    const row = alertRows.get(key) || { rule, wl, sev: String(dig(src, \"kibana.alert.severity\") || \"\"), kind: tags.includes(\"ioc\") ? \"IOC\" : \"Behaviour\", n: 0, ts: \"\", detail: \"\" };\n    row.n += 1;\n    if (!row.ts || ts < row.ts) { row.ts = ts; row.detail = detail; }\n    alertRows.set(key, row);\n  }\n}\nconst alertLines = [...alertRows.values()].sort((a, b) => (a.rule + a.wl).localeCompare(b.rule + b.wl))\n  .map((r) => \"- rule=\\\"\" + clean(r.rule, 80) + \"\\\" type=\" + r.kind + \" severity=\" + r.sev + \" workload=\" + r.wl + \" alerts=\" + r.n + \" first_event=\" + hhmmss(r.ts) + (r.detail ? \" | \" + clean(r.detail, 200) : \"\"));\n\n// ---- Raw events (auditd), folded and capped\nconst rawHits = [];\nfor (const item of $input.all()) {\n  const body = item.json || {};\n  const hits = body.hits && Array.isArray(body.hits.hits) ? body.hits.hits : [];\n  for (const h of hits) rawHits.push(h._source || h);\n}\nconst titleByPid = new Map();\nfor (const s of rawHits) {\n  const pid = dig(s, \"process.pid\"), c = dig(s, \"container.name\");\n  if (pid && c && !titleByPid.has(c + \":\" + pid)) titleByPid.set(c + \":\" + pid, clean(dig(s, \"process.title\") || dig(s, \"process.executable\") || \"\", 70));\n}\nconst folded = new Map();\nfor (const s of rawHits) {\n  const action = String(dig(s, \"event.action\") || \"\");\n  const kind = action === \"executed\" ? \"EXEC\" : action === \"opened-file\" ? \"FILE_OPEN\" : action === \"connected-to\" ? \"CONNECT\" : \"\";\n  if (!kind) continue;\n  const c = String(dig(s, \"container.name\") || \"unknown\");\n  const exe = String(dig(s, \"process.executable\") || \"\");\n  const title = clean(String(dig(s, \"process.title\") || \"\").split(/\\r?\\n/)[0], 90);\n  const args = list(dig(s, \"process.args\")).map(String);\n  const argText = clean(args.slice(0, 6).join(\" \"), 90);\n  const wd = String(dig(s, \"process.working_directory\") || \"\");\n  const file = String(dig(s, \"file.path\") || \"\");\n  const dip = String(dig(s, \"destination.ip\") || \"\");\n  const dest = dip ? dip + \":\" + (dig(s, \"destination.port\") || \"?\") : \"\";\n  if (kind === \"CONNECT\" && !dest) continue;\n  const hay = title + \" \" + args.join(\" \");\n  const actor = /\\/opt\\/lab\\/harness\\/|simulate\\.sh|ci-job\\.sh/.test(hay) ? \"lab-scaffolding\" : /\\b(pnpm|npm)\\b/.test(hay) ? \"package-manager\" : \"other\";\n  const pkg = (wd.match(/node_modules\\/(@lab\\/[A-Za-z0-9._-]+)/) || hay.match(/(@lab\\/[A-Za-z0-9._@-]+)/) || [])[1] || \"\";\n  const ppid = dig(s, \"process.parent.pid\");\n  const parent = ppid ? (titleByPid.get(c + \":\" + ppid) || \"\") : \"\";\n  const k = [c, kind, exe, title, file, dest, argText, pkg].join(\"|\");\n  const row = folded.get(k) || { c, kind, exe, title, argText, file, dest, pkg, actor, parent, ts: String(dig(s, \"@timestamp\")), n: 0 };\n  row.n += 1;\n  folded.set(k, row);\n}\nconst credRe = /\\.npmrc|\\.aws\\/credentials|\\.ssh\\/|\\.git-credentials|\\.config\\/gh|token/;\nconst digest = new Map();\nconst pkgs = new Map();\nfunction addPkg(text, nameOk) {\n  for (const m of String(text || \"\").matchAll(/(@lab\\/[A-Za-z0-9._-]+?)(?:@(\\d[\\w.+-]*))?(?![A-Za-z0-9._-])/g)) {\n    if (!pkgs.has(m[1])) { if (!nameOk) continue; pkgs.set(m[1], new Set()); }\n    if (m[2]) pkgs.get(m[1]).add(m[2]);\n  }\n}\nfor (const row of alertRows.values()) addPkg(row.detail, true);\nfor (const r of folded.values()) if (r.actor === \"other\") { addPkg(r.pkg, true); addPkg(r.argText, true); addPkg(r.title, true); }\nfor (const r of folded.values()) { addPkg(r.argText, false); addPkg(r.title, false); }\nfunction dg(c) { if (!digest.has(c)) digest.set(c, { alerts: 0, creds: new Set(), credBy: new Set(), dests: new Set(), destBy: new Set(), execs: new Map() }); return digest.get(c); }\nfor (const r of alertRows.values()) dg(r.wl).alerts += r.n;\nfor (const r of folded.values()) {\n  if (r.actor !== \"other\") continue;\n  const d = dg(r.c);\n  if (r.kind === \"FILE_OPEN\" && credRe.test(r.file)) { d.creds.add(r.file); d.credBy.add(clean(r.title || r.exe, 60)); }\n  if (r.kind === \"CONNECT\") { d.dests.add(r.dest); d.destBy.add(clean(r.title || r.exe, 60)); }\n  if (r.kind === \"EXEC\" && /\\/(sh|bash|dash|curl|wget)$/.test(r.exe)) d.execs.set(r.argText, clean(r.parent || r.title, 60));\n}\nconst digestLines = [...digest.entries()].sort().map(([c, d]) =>\n  \"- \" + c + \": alerts=\" + d.alerts\n  + \"; credential files opened: \" + ([...d.creds].sort().join(\", \") || \"not observed\") + (d.creds.size ? \" (opened by: \" + [...d.credBy].sort().join(\" and \") + \")\" : \"\")\n  + \"; network destinations: \" + ([...d.dests].sort().join(\", \") || \"not observed\") + (d.dests.size ? \" (connected by: \" + [...d.destBy].sort().join(\" and \") + \")\" : \"\")\n  + \"; shell commands started: \" + ([...d.execs.entries()].map(([a, p]) => a + \" (parent \" + p + \")\").join(\", \") || \"not observed\"));\nconst rows = [...folded.values()].sort((a, b) => a.ts.localeCompare(b.ts));\nconst prio = (r) => (r.actor === \"other\" ? 0 : r.actor === \"package-manager\" ? 1 : 2);\nlet pick = rows.filter((r) => r.actor === \"other\");\nconst pm = rows.filter((r) => r.actor === \"package-manager\").slice(0, 4);\npick = pick.concat(pm).slice(0, 60).sort((a, b) => a.ts.localeCompare(b.ts));\nconst eventLines = pick.map((r) =>\n  hhmmss(r.ts) + \" \" + r.c + \" \" + r.kind + \" by=\\\"\" + clean(r.title || r.exe, 90) + \"\\\" exe=\" + r.exe\n  + (r.argText && r.kind === \"EXEC\" ? \" args=\\\"\" + r.argText + \"\\\"\" : \"\")\n  + (r.parent && r.kind === \"EXEC\" ? \" parent=\\\"\" + r.parent + \"\\\"\" : \"\")\n  + (r.file ? \" file=\" + r.file : \"\") + (r.dest ? \" dest=\" + r.dest : \"\") + (r.pkg ? \" package=\" + r.pkg : \"\")\n  + (r.actor === \"package-manager\" ? \" [package manager]\" : \"\") + (r.n > 1 ? \" x\" + r.n : \"\"));\n\nconst ruleTotals = new Map();\nfor (const r of alertRows.values()) {\n  if (!ruleTotals.has(r.rule)) ruleTotals.set(r.rule, { n: 0, by: [] });\n  const t = ruleTotals.get(r.rule); t.n += r.n; t.by.push(r.wl + \" x\" + r.n);\n}\nconst ruleLines = [...ruleTotals.entries()].sort().map(([rule, t]) => \"- \" + clean(rule, 80) + \": \" + t.n + \" alerts (\" + t.by.sort().join(\", \") + \")\");\nconst header = [\n  \"INCIDENT WINDOW: \" + hhmmss(incident.first_seen) + \" to \" + hhmmss(incident.last_seen) + \" (date \" + String(incident.first_seen).slice(0, 10) + \")\",\n  \"WORKLOADS: \" + incident.hosts.join(\", \"),\n  \"OPEN ALERTS: \" + incident.open_alerts + \" (building-block alerts excluded: \" + (incident.building_blocks_excluded || 0) + \")\",\n  \"PACKAGES SEEN (name@version as written in the data):\",\n  ...([...pkgs.entries()].sort().map(([n, v]) => \"- \" + n + (v.size ? \"@\" + [...v].join(\",\") : \" (version not observed)\")).concat(pkgs.size ? [] : [\"- none\"])),\n];\nconst text = header.join(\"\\n\")\n  + \"\\n\\nPER-WORKLOAD FACTS (computed from the events below):\\n\" + digestLines.join(\"\\n\")\n  + \"\\n\\nDETECTION RULES THAT FIRED (every rule below must appear in the report):\\n\" + ruleLines.join(\"\\n\")\n  + \"\\n\\nALERTS (rule, workload, count):\\n\" + alertLines.join(\"\\n\")\n  + \"\\n\\nRAW AUDITD EVENTS (\" + eventLines.length + \" lines, repeated events folded as xN; [package manager] lines are normal npm/pnpm activity):\\n\" + eventLines.join(\"\\n\");\nreturn [{ json: { incident: true, analyst_input: text, events_shown: eventLines.length, events_pulled: rawHits.length, alert_rows: alertLines.length } }];\n"
+      },
+      "id": "a1b2c3d4-8002-4002-8002-000000000002",
+      "name": "Summarise alerts and events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.analyst_input }}",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You are a Tier 1 SOC analyst writing an incident report for a lab environment that simulates a malicious npm dependency. You are given Elastic Security alerts and a summary of the raw auditd events behind them.\n\nRules:\n- Use only facts that appear in the data you are given. Never guess or invent a package, version, user, IP address, file or time.\n- If something is not in the data, write \"not observed\" for that item.\n- Copy workload names, file paths, IP addresses and times exactly as written in the data.\n- Lines marked [package manager] are normal npm or pnpm activity. Do not report them as suspicious.\n- A package version is only known if it is written in the data next to the package name. Otherwise write \"version not observed\".\n- Do not add recommendations about things the data does not mention. Keep sentences short and factual.\n\nWrite the report in Markdown with exactly these sections, in this order:\n## Summary\n## Affected workloads\n## Suspicious dependency and version\n## Observed credential access\n## Related network activity\n## Supporting detection evidence\n## Recommended investigation and containment\n\nSection guidance:\n- Summary: 2 to 3 sentences. How many workloads, the window start and end copied from INCIDENT WINDOW, and what the alerts and events show. Describe the rules only as their names say. Do not mention anything that is not in the data.\n- Affected workloads: one bullet for EVERY workload in the WORKLOADS line and in PER-WORKLOAD FACTS, with its number of alerts and what it did.\n- Suspicious dependency and version: every package under PACKAGES SEEN, one bullet per line under PACKAGES SEEN, copied exactly as written there, for example \"- @lab/name@1.0.0\" means the version is 1.0.0. Do not list file paths here.\n- Observed credential access: per workload, copy the \"credential files opened\" entry from PER-WORKLOAD FACTS, including the process that opened them. If it says not observed, say so.\n- Related network activity: per workload, copy the \"network destinations\" entry from PER-WORKLOAD FACTS (destination IP and port and the process). Any destination listed there was observed, even if it is a private lab address. Do not say no destinations were observed when one is listed.\n- Supporting detection evidence: one bullet for EVERY rule in the DETECTION RULES THAT FIRED section, written exactly in this form: - Rule name: N alerts (workload xN, workload xN). Copy the counts and workloads from that section.\n- Recommended investigation and containment: 4 to 6 numbered steps, such as isolating the workloads, rotating the credentials that were read, removing the package and reviewing the lockfile, and checking egress logs for the destination."
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-8003-4003-8003-000000000003",
+      "name": "Tier 1 SOC analyst",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:3b",
+        "options": {
+          "temperature": 0.1,
+          "numCtx": 8192
+        }
+      },
+      "id": "a1b2c3d4-8004-4004-8004-000000000004",
+      "name": "Ollama Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        240
+      ],
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollama-local",
+          "name": "Ollama (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "markdownToHtml",
+        "markdown": "={{ $json.text }}",
+        "destinationKey": "report_html_body",
+        "options": {}
+      },
+      "id": "a1b2c3d4-8005-4005-8005-000000000005",
+      "name": "Markdown to HTML",
+      "type": "n8n-nodes-base.markdown",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "generateHtmlTemplate",
+        "html": "<style>.rpt h1{font-size:22px}.rpt h2{font-size:17px;margin:22px 0 6px;padding-bottom:4px;border-bottom:1px solid #e4e7ec;color:#101828}.rpt li{margin:3px 0}.rpt code{background:#f2f4f7;padding:1px 4px;border-radius:3px;font-size:13px}.rpt .note{color:#667085;font-size:12px;margin-top:28px;border-top:1px solid #e4e7ec;padding-top:8px}</style><div class=\"rpt\" style=\"font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 24px;color:#1d2939;line-height:1.5;font-size:15px;\"><h1>npm lab incident report (AI-drafted, Tier 1)</h1>{{ $json.report_html_body }}<div class=\"note\">Drafted by a local Ollama model from the alerts and raw auditd events in the window. Verify against the alerts before acting.</div></div>"
+      },
+      "id": "a1b2c3d4-8006-4006-8006-000000000006",
+      "name": "AI incident report (HTML)",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        2040,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Poll alert index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Poll alert index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll alert index": {
+      "main": [
+        [
+          {
+            "node": "Group into incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group into incidents": {
+      "main": [
+        [
+          {
+            "node": "Pull raw auditd events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pull raw auditd events": {
+      "main": [
+        [
+          {
+            "node": "Summarise alerts and events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarise alerts and events": {
+      "main": [
+        [
+          {
+            "node": "Tier 1 SOC analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Tier 1 SOC analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 1 SOC analyst": {
+      "main": [
+        [
+          {
+            "node": "Markdown to HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markdown to HTML": {
+      "main": [
+        [
+          {
+            "node": "AI incident report (HTML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "versionId": "a1b2c3d4-4444-4444-8444-444444444444",
+  "id": "npmLabIncident"
+}

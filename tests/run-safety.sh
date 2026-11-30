@@ -156,17 +156,20 @@ fi
 echo "public package lookup failed closed"
 
 echo "== fixture reads =="
+# The payload reads three credential-shaped files in $HOME. simulate.sh creates them
+# in a real run. Here they are created with the canary text only.
+SETUP='mkdir -p "$HOME/.aws" "$HOME/.ssh"; for f in .npmrc .aws/credentials .ssh/id_ed25519; do echo "lab-fixture-canary=LAB-CANARY-FIXTURE-ONLY" > "$HOME/$f"; done'
 docker compose run --rm --no-deps --cap-add SYS_PTRACE --user 10001:10001 workload \
-  strace -f -o /workspace/strace.txt -e trace=openat \
-  bun /opt/lab/beacon.js import-time
-docker compose exec -T workload bun --preload /opt/lab/fs-audit.js /opt/lab/beacon.js import-time
+  sh -c "$SETUP; strace -f -o /workspace/strace.txt -e trace=openat bun /opt/lab/beacon.js import-time"
+docker compose exec -T workload sh -c "$SETUP; bun --preload /opt/lab/fs-audit.js /opt/lab/beacon.js import-time"
 docker compose exec -T workload node --input-type=commonjs - <<'JS'
 const fs = require("node:fs");
 const text = fs.readFileSync("/workspace/strace.txt", "utf8");
 const paths = [...text.matchAll(/"((?:\/)[^"]*)"/g)].map((match) => match[1]);
 const required = [
-  "/opt/lab-fixtures/fake.npmrc",
-  "/opt/lab-fixtures/fake-cloud-creds",
+  "/opt/lab-home/.npmrc",
+  "/opt/lab-home/.aws/credentials",
+  "/opt/lab-home/.ssh/id_ed25519",
 ];
 const allowedPrefix = [
   "/opt/lab/",
