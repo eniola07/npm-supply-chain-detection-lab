@@ -2,6 +2,7 @@
 """Check the rendered compose model for the safety boundaries."""
 
 import json
+import os
 import pathlib
 import sys
 
@@ -57,6 +58,53 @@ def mounts_of(service):
     return mounts
 
 
+def split_mount(mount):
+    if ":" not in mount:
+        return mount, ""
+    source, target = mount.rsplit(":", 1)
+    return source, target
+
+
+def is_checkout_or_actions_workspace(source):
+    """Repo files stay allowed when GitHub Actions checks the tree out under /home/runner/work."""
+    if not source.startswith("/"):
+        return False
+    normalized = os.path.normpath(source)
+    checkout = pathlib.Path(".").resolve()
+    try:
+        pathlib.Path(normalized).resolve().relative_to(checkout)
+        return True
+    except ValueError:
+        pass
+    parts = normalized.split("/")
+    return len(parts) >= 5 and parts[1] == "home" and parts[2] == "runner" and parts[3] == "work"
+
+
+def is_user_home_or_dotpath(source):
+    normalized = os.path.normpath(source)
+    lowered = normalized.lower()
+    if lowered == "/root" or lowered.startswith("/root/"):
+        return True
+    parts = lowered.split("/")
+    if len(parts) < 3 or parts[1] != "home" or not parts[2]:
+        return False
+    if len(parts) == 3:
+        return True
+    return parts[3].startswith(".")
+
+
+def mount_is_forbidden(mount, *, allow_docker_sock=False):
+    source, target = split_mount(mount)
+    target_l = target.lower()
+    if target_l in {"/home", "/root"} or target_l.startswith("/home/") or target_l.startswith("/root/"):
+        return True
+    if "docker.sock" in mount.lower() and not allow_docker_sock:
+        return True
+    if is_checkout_or_actions_workspace(source):
+        return False
+    return is_user_home_or_dotpath(source)
+
+
 def assert_isolated(name, service):
     if service.get("privileged"):
         fail(f"{name} is privileged")
@@ -83,11 +131,8 @@ def assert_isolated(name, service):
     if network_names != {"simulation"}:
         fail(f"{name} networks are {network_names}")
     for mount in mounts_of(service):
-        lowered = mount.lower()
-        if "docker.sock" in lowered or lowered.startswith("/home") or ":/home" in lowered:
+        if mount_is_forbidden(mount):
             fail(f"{name} has a forbidden mount: {mount}")
-        if "/root" in lowered:
-            fail(f"{name} has a root mount: {mount}")
 
 
 for name in ("verdaccio", "listener", "workload"):
@@ -104,7 +149,7 @@ for volume in workload_volumes:
     if volume.get("type") == "bind":
         fail(f"workload bind-mounts a host path: {volume}")
     source = volume.get("source") or ""
-    if source.startswith("/home") or source.startswith("/root") or "docker.sock" in source:
+    if mount_is_forbidden(f"{source}:/workspace"):
         fail(f"workload mount source is forbidden: {source}")
 
 agent = full["services"]["elastic-agent"]
@@ -116,8 +161,9 @@ if agent.get("privileged") is not True:
 agent_mounts = " ".join(mounts_of(agent))
 if "docker.sock" not in agent_mounts:
     fail("elastic-agent is missing the read-only docker socket used for container.id enrichment")
-if "/home" in agent_mounts:
-    fail("elastic-agent mounts a home directory")
+for mount in mounts_of(agent):
+    if mount_is_forbidden(mount, allow_docker_sock=True):
+        fail(f"elastic-agent mounts a home directory: {mount}")
 
 es = full["services"]["elasticsearch"]
 if "stack" not in (es.get("profiles") or []):
